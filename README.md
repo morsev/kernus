@@ -1,3 +1,4 @@
+
 <h1 align="center">Kernus</h1>
 
 <p align="center">
@@ -14,6 +15,9 @@
   <a href="#configuration">Configuration</a> ·
   <a href="#faq">FAQ</a>
 </p>
+---
+
+<img width="800" height="449" alt="kernus-launch-en-ezgif com-video-to-gif-converter" src="https://github.com/user-attachments/assets/67e37125-2bfa-4d53-aea4-6132d9408a2f" />
 
 ---
 
