@@ -1,0 +1,21 @@
+# Local config and secrets
+kernus.yaml
+kernus.yml
+.env
+.env.*
+
+# SQLite database files
+*.db
+*.db-shm
+*.db-wal
+data/
+
+# Binaries
+kernus
+kernus.exe
+dist/
+
+# IDE
+.vscode/
+.idea/
+*.swp

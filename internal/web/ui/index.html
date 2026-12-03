@@ -1,0 +1,2555 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kernus — Docker Sentinel &amp; Crash Watch</title>
+  <meta name="theme-color" content="#060608" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    @property --beam-angle {
+      syntax: "<angle>";
+      initial-value: 0deg;
+      inherits: false;
+    }
+    @property --metal-angle {
+      syntax: "<angle>";
+      initial-value: 115deg;
+      inherits: false;
+    }
+
+    :root {
+      --bg: #060608;
+      --bg-2: #0b0b0f;
+      --surface: #111116;
+      --surface-2: #17171f;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --ink: #f4f4f0;
+      --ink-muted: #8d8d99;
+      --ink-subtle: #575763;
+      --green: #10b981;
+      --green-soft: rgba(16, 185, 129, 0.13);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.15);
+      --cyan: #38bdf8;
+      --radius-sm: 8px;
+      --radius: 12px;
+      --radius-lg: 18px;
+      --ease-expo: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-bouncy: cubic-bezier(0.34, 1.56, 0.64, 1);
+      --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background-image: radial-gradient(rgba(255,255,255,0.045) 1px, transparent 1px);
+      background-size: 24px 24px;
+      mask-image: radial-gradient(ellipse 80% 58% at 50% 0%, #000 35%, transparent 100%);
+      z-index: 0;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .num { font-variant-numeric: tabular-nums; }
+    .muted { color: var(--ink-muted); }
+    .hidden { display: none !important; }
+
+    /* =====================================================================
+       Libraries.dev — Liquid Metal (MetalText, MetalBadge, MetalFx Button)
+       ===================================================================== */
+    .metal-text {
+      background: linear-gradient(
+        var(--metal-angle),
+        #71717a 0%,
+        #e4e4e7 22%,
+        #ffffff 36%,
+        #a1a1aa 52%,
+        #f4f4f5 72%,
+        #52525b 100%
+      );
+      background-size: 200% 200%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: metal-flow 6s ease-in-out infinite;
+    }
+    @keyframes metal-flow {
+      0%, 100% { --metal-angle: 110deg; background-position: 0% 50%; }
+      50% { --metal-angle: 155deg; background-position: 100% 50%; }
+    }
+    .metal-badge {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #09090b;
+      background: linear-gradient(var(--metal-angle), #d4d4d8, #ffffff 42%, #a1a1aa 70%, #f4f4f5);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 0 18px rgba(255,255,255,0.14);
+      animation: metal-flow 5s ease-in-out infinite;
+    }
+    .metal-btn-wrap {
+      position: relative;
+      display: inline-flex;
+      padding: 1.5px;
+      border-radius: 999px;
+      background: conic-gradient(
+        from var(--beam-angle),
+        #3f3f46 0deg,
+        #f4f4f5 60deg,
+        #71717a 130deg,
+        #ffffff 210deg,
+        #52525b 285deg,
+        #3f3f46 360deg
+      );
+      animation: beam-spin 5.5s linear infinite;
+      box-shadow: 0 0 26px rgba(255,255,255,0.09);
+      transition: transform 0.2s var(--ease-expo), box-shadow 0.2s ease;
+    }
+    .metal-btn-wrap:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 0 34px rgba(255,255,255,0.18);
+    }
+    .metal-btn-wrap:active { transform: translateY(1px) scale(0.98); }
+    .metal-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: none;
+      border-radius: 999px;
+      padding: 9px 18px;
+      background: linear-gradient(180deg, #24242b 0%, #141419 100%);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
+    }
+
+    /* =====================================================================
+       Libraries.dev — BorderBeam (md rotate, line, pulse-inner)
+       ===================================================================== */
+    .beam-wrap {
+      position: relative;
+      border-radius: var(--radius-lg);
+      padding: 1px;
+      overflow: hidden;
+      isolation: isolate;
+    }
+    .beam-wrap::before {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      border-radius: inherit;
+      background: conic-gradient(
+        from var(--beam-angle),
+        transparent 0deg,
+        transparent 270deg,
+        rgba(244,244,240,0.7) 322deg,
+        rgba(16,185,129,0.92) 348deg,
+        transparent 360deg
+      );
+      opacity: 0;
+      transition: opacity 0.55s var(--ease-expo);
+      animation: beam-spin 3.6s linear infinite;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .beam-wrap[data-active="true"]::before { opacity: 1; }
+    .beam-wrap[data-tone="sunset"]::before {
+      background: conic-gradient(
+        from var(--beam-angle),
+        transparent 0deg,
+        transparent 265deg,
+        rgba(245,158,11,0.85) 318deg,
+        rgba(239,68,68,0.95) 348deg,
+        transparent 360deg
+      );
+    }
+    .beam-wrap > .beam-inner {
+      position: relative;
+      z-index: 1;
+      background: var(--surface);
+      border-radius: calc(var(--radius-lg) - 1px);
+    }
+    @keyframes beam-spin { from { --beam-angle: 0deg; } to { --beam-angle: 360deg; } }
+
+    .beam-line { position: relative; overflow: hidden; border-radius: var(--radius-sm); }
+    .beam-line::after {
+      content: "";
+      position: absolute;
+      left: -40%; bottom: 0; width: 40%; height: 1.5px;
+      background: linear-gradient(90deg, transparent, rgba(244,244,240,0.95), transparent);
+      opacity: 0; pointer-events: none; transition: opacity 0.3s ease;
+    }
+    .beam-line[data-active="true"]::after {
+      opacity: 1; animation: beam-slide 1.7s var(--ease-expo) infinite;
+    }
+    @keyframes beam-slide { 0% { left: -40%; } 100% { left: 105%; } }
+
+    /* =====================================================================
+       Libraries.dev — DistortionWave Full-Stage / Card Transition Overlay
+       ===================================================================== */
+    #distortionOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .dw-ring {
+      position: fixed;
+      border-radius: 999px;
+      transform: translate(-50%, -50%) scale(0.05);
+      opacity: 0;
+      pointer-events: none;
+      border: 2px solid rgba(255,255,255,0.65);
+      box-shadow:
+        0 0 0 4px rgba(16, 185, 129, 0.45),
+        0 0 0 9px rgba(56, 189, 248, 0.35),
+        0 0 48px 18px rgba(245, 158, 11, 0.25),
+        inset 0 0 42px rgba(255, 255, 255, 0.22);
+      backdrop-filter: blur(10px) saturate(1.8);
+      -webkit-backdrop-filter: blur(10px) saturate(1.8);
+    }
+    .dw-ring.fire {
+      animation: dw-expand 0.78s var(--ease-expo) forwards;
+    }
+    @keyframes dw-expand {
+      0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.05); filter: blur(0px); }
+      45% { opacity: 0.85; }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(2.8); filter: blur(6px); }
+    }
+
+    /* =====================================================================
+       One-Take Onboarding Stage
+       ===================================================================== */
+    .onboard-stage {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 20px;
+      position: relative;
+      z-index: 2;
+    }
+    .onboard-frame {
+      width: 100%;
+      max-width: 640px;
+    }
+    .onboard-steps-dots {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 22px;
+    }
+    .step-pill {
+      height: 5px;
+      width: 24px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.12);
+      transition: width 0.4s var(--ease-expo), background 0.3s ease;
+    }
+    .step-pill.active { width: 48px; background: var(--ink); }
+    .step-pill.done { background: var(--green); }
+
+    .take-viewport {
+      position: relative;
+      overflow: hidden;
+      border-radius: calc(var(--radius-lg) - 1px);
+      background: var(--surface);
+    }
+    .take-track {
+      display: flex;
+      width: 300%;
+      transition: transform 0.62s var(--ease-expo);
+    }
+    .take-slide {
+      width: calc(100% / 3);
+      padding: 34px 32px 30px;
+      flex-shrink: 0;
+    }
+    .bot-picker {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin: 22px 0 24px;
+    }
+    @media (max-width: 580px) { .bot-picker { grid-template-columns: repeat(2, 1fr); } }
+    .bot-choice {
+      position: relative;
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 10px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      color: var(--ink);
+      font-family: var(--font-sans);
+      transition: border-color 0.2s ease, transform 0.24s var(--ease-bouncy), background 0.2s ease;
+    }
+    .bot-choice:hover { transform: translateY(-3px); border-color: var(--border-strong); background: var(--surface-2); }
+    .bot-choice.selected {
+      border-color: var(--ink);
+      background: var(--surface-2);
+      box-shadow: 0 0 0 1px rgba(244,244,240,0.35), 0 12px 30px rgba(0,0,0,0.45);
+    }
+    .bot-choice-name { font-weight: 600; font-size: 13px; }
+    .bot-choice-role { font-size: 11px; color: var(--ink-muted); text-align: center; line-height: 1.3; }
+
+    /* =====================================================================
+       Zero Native Controls: Custom Inputs, Custom Select, Custom Switch, Stepper
+       ===================================================================== */
+    .field { margin-bottom: 14px; }
+    .field-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--ink-muted);
+      font-size: 12px;
+      font-weight: 500;
+      margin-bottom: 6px;
+    }
+    .k-input {
+      width: 100%;
+      appearance: none;
+      -webkit-appearance: none;
+      background: var(--bg-2);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    }
+    .k-input:focus {
+      outline: none;
+      border-color: rgba(244,244,240,0.6);
+      background: #0e0e14;
+      box-shadow: 0 0 0 3px rgba(244,244,240,0.08);
+    }
+
+    /* Custom Switch (replaces native checkbox completely) */
+    .k-switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      margin-bottom: 8px;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.18s ease, background 0.18s ease;
+    }
+    .k-switch-row:hover { border-color: var(--border-strong); background: var(--surface-2); }
+    .k-switch-track {
+      position: relative;
+      width: 38px;
+      height: 22px;
+      border-radius: 999px;
+      background: #272730;
+      border: 1px solid rgba(255,255,255,0.1);
+      flex-shrink: 0;
+      transition: background 0.24s var(--ease-expo), border-color 0.24s ease;
+    }
+    .k-switch-thumb {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      background: #d4d4d8;
+      transition: transform 0.3s var(--ease-bouncy), background 0.2s ease;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+    }
+    .k-switch-row[data-checked="true"] .k-switch-track {
+      background: var(--green);
+      border-color: rgba(16,185,129,0.5);
+    }
+    .k-switch-row[data-checked="true"] .k-switch-thumb {
+      transform: translateX(16px);
+      background: #ffffff;
+    }
+
+    /* Custom Select Dropdown (replaces native <select>) */
+    .k-select { position: relative; }
+    .k-select-trigger {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-2);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 0.18s ease, background 0.18s ease;
+    }
+    .k-select-trigger:hover { background: var(--surface-2); border-color: rgba(255,255,255,0.28); }
+    .k-select-chevron {
+      width: 14px; height: 14px;
+      transition: transform 0.26s var(--ease-expo);
+      color: var(--ink-muted);
+    }
+    .k-select.open .k-select-chevron { transform: rotate(180deg); }
+    .k-select-menu {
+      position: absolute;
+      left: 0; right: 0;
+      top: calc(100% + 6px);
+      background: #14141b;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      padding: 5px;
+      z-index: 40;
+      box-shadow: 0 18px 42px rgba(0,0,0,0.65);
+      opacity: 0;
+      transform: translateY(-6px) scale(0.98);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.26s var(--ease-expo);
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .k-select.open .k-select-menu {
+      opacity: 1; transform: translateY(0) scale(1); pointer-events: auto;
+    }
+    .k-select-option {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: background 0.14s ease;
+    }
+    .k-select-option:hover { background: rgba(255,255,255,0.07); }
+    .k-select-option.selected { background: rgba(16,185,129,0.14); color: #34d399; font-weight: 600; }
+
+    /* Custom Numeric Stepper (replaces native number arrows) */
+    .k-stepper {
+      display: flex;
+      align-items: center;
+      background: var(--bg-2);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+    .k-stepper button {
+      background: transparent;
+      border: none;
+      color: var(--ink-muted);
+      width: 34px;
+      height: 36px;
+      cursor: pointer;
+      font-size: 15px;
+      font-family: var(--font-mono);
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .k-stepper button:hover { background: rgba(255,255,255,0.07); color: var(--ink); }
+    .k-stepper input {
+      flex: 1;
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      outline: none;
+      -moz-appearance: textfield;
+    }
+    .k-stepper input::-webkit-outer-spin-button,
+    .k-stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+    /* =====================================================================
+       Main Shell, Header with Live Bot Presence & Gooey Tab Bar
+       ===================================================================== */
+    .shell { position: relative; z-index: 1; min-height: 100vh; display: flex; flex-direction: column; }
+    header {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(6, 6, 8, 0.84);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      max-width: 1240px; margin: 0 auto; padding: 10px 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .bot-presence {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+    }
+    .bot-presence-name { font-weight: 700; font-size: 13px; letter-spacing: 0.01em; display: flex; align-items: center; gap: 7px; }
+    .bot-presence-status { font-size: 12px; color: var(--ink-muted); }
+
+    /* Gooey-inspired Elastic Tab Slider */
+    .tabs {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .tab-slider {
+      position: absolute;
+      top: 3px; left: 3px;
+      height: calc(100% - 6px);
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      transition: transform 0.42s var(--ease-bouncy), width 0.42s var(--ease-bouncy);
+      pointer-events: none;
+      z-index: 0;
+    }
+    .tab-btn {
+      position: relative; z-index: 1;
+      background: transparent; color: var(--ink-muted); border: none;
+      padding: 6px 14px; border-radius: 7px; cursor: pointer;
+      font-family: var(--font-sans); font-size: 13px; font-weight: 600;
+      transition: color 0.18s ease;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .tab-btn:hover, .tab-btn.active { color: var(--ink); }
+    .tab-count {
+      font-family: var(--font-mono); font-size: 11px;
+      padding: 0 6px; border-radius: 999px;
+      background: rgba(255,255,255,0.08); color: var(--ink-muted);
+    }
+    .tab-count.alert { background: var(--red-soft); color: #fca5a5; }
+
+    .container { max-width: 1240px; width: 100%; margin: 0 auto; padding: 26px 24px 96px; flex: 1; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      background: var(--ink); color: #060608; border: 1px solid transparent;
+      border-radius: var(--radius-sm); padding: 9px 15px;
+      font-family: var(--font-sans); font-weight: 600; font-size: 13px;
+      cursor: pointer;
+      transition: transform 0.16s var(--ease-expo), background 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+    }
+    .btn:hover { transform: translateY(-1px); opacity: 0.94; }
+    .btn:active { transform: translateY(1px) scale(0.985); }
+    .btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--border-strong); }
+    .btn-secondary:hover { background: var(--surface-2); border-color: rgba(255,255,255,0.28); }
+    .btn-danger { background: var(--red-soft); color: #fca5a5; border-color: rgba(239,68,68,0.34); }
+    .btn-sm { padding: 6px 11px; font-size: 12px; }
+
+    /* Grids & Cards */
+    .grid { display: grid; gap: 14px; }
+    .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @media (max-width: 960px) { .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid-2 { grid-template-columns: 1fr; } }
+    @media (max-width: 600px) { .grid-4 { grid-template-columns: 1fr; } .nav { flex-wrap: wrap; padding: 10px 14px; } .container { padding: 18px 14px 90px; } }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      transition: border-color 0.2s ease, transform 0.22s var(--ease-expo);
+    }
+    .metric-card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .stat-label {
+      color: var(--ink-muted); font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.08em;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .stat-value { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin-top: 8px; line-height: 1.1; }
+    .stat-sub { margin-top: 6px; font-size: 12px; color: var(--ink-muted); }
+    .bar-track { height: 3px; background: rgba(255,255,255,0.07); border-radius: 999px; margin-top: 12px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; background: var(--green); border-radius: 999px; transition: width 0.55s var(--ease-expo), background 0.3s ease; }
+
+    /* Table */
+    .table-head-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    .search-box {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 0 10px; width: 260px; max-width: 100%;
+    }
+    .search-box input { border: none; background: transparent; color: var(--ink); padding: 8px 0; width: 100%; outline: none; font-family: var(--font-sans); font-size: 13px; }
+    .kbd { font-family: var(--font-mono); font-size: 10px; color: var(--ink-subtle); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+    th { color: var(--ink-subtle); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; }
+    tbody tr.c-row { cursor: pointer; transition: background 0.16s ease; }
+    tbody tr.c-row:hover { background: var(--surface-2); }
+    tbody tr.c-row:last-child td { border-bottom: none; }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2px 8px; border-radius: 999px;
+      font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+    }
+    .b-green { background: var(--green-soft); color: #34d399; }
+    .b-amber { background: var(--amber-soft); color: #fbbf24; }
+    .b-red { background: var(--red-soft); color: #f87171; }
+    .b-gray { background: rgba(255,255,255,0.06); color: var(--ink-muted); }
+    .b-watch { background: rgba(56,189,248,0.12); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.28); }
+    .status-dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+
+    pre.logs {
+      background: #050507; border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 12px 14px; max-height: 260px; overflow: auto;
+      font-family: var(--font-mono); font-size: 12px; line-height: 1.55; margin: 10px 0 0;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .log-err { color: #f87171; }
+    .log-warn { color: #fbbf24; }
+    .log-info { color: #d4d4d8; }
+
+    /* Drawer */
+    .drawer-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.65); backdrop-filter: blur(5px);
+      z-index: 50; opacity: 0; pointer-events: none; transition: opacity 0.28s var(--ease-expo);
+    }
+    .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+    .drawer {
+      position: fixed; top: 0; right: 0; height: 100vh; width: min(520px, 94vw);
+      background: var(--bg-2); border-left: 1px solid var(--border-strong);
+      z-index: 51; padding: 24px; overflow-y: auto;
+      transform: translateX(100%); transition: transform 0.4s var(--ease-expo);
+    }
+    .drawer.open { transform: translateX(0); }
+
+    /* =====================================================================
+       Libraries.dev — Liquid Gooey Floating Quick-Action Dock (SVG Filter)
+       ===================================================================== */
+    .gooey-dock {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      width: 220px;
+      height: 180px;
+      z-index: 45;
+      pointer-events: none;
+    }
+    .gooey-liquid-layer {
+      position: absolute;
+      inset: 0;
+      filter: url(#kernus-goo);
+      pointer-events: none;
+    }
+    .gooey-blob {
+      position: absolute;
+      right: 6px;
+      bottom: 6px;
+      width: 48px;
+      height: 48px;
+      border-radius: 999px;
+      background: #202028;
+      transition: transform 0.52s var(--ease-bouncy);
+    }
+    .gooey-controls {
+      position: absolute;
+      inset: 0;
+    }
+    .gooey-btn {
+      position: absolute;
+      right: 6px;
+      bottom: 6px;
+      width: 48px;
+      height: 48px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: transparent;
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      pointer-events: auto;
+      font-size: 18px;
+      font-weight: 600;
+      transition: transform 0.52s var(--ease-bouncy), opacity 0.25s ease;
+    }
+    .gooey-btn.sat { opacity: 0; pointer-events: none; font-size: 14px; }
+    .gooey-dock.open .gooey-btn.sat { opacity: 1; pointer-events: auto; }
+    .gooey-dock.open .g-1 { transform: translate(-72px, 0); }
+    .gooey-dock.open .g-2 { transform: translate(-54px, -62px); transition-delay: 40ms; }
+    .gooey-dock.open .g-3 { transform: translate(0, -76px); transition-delay: 80ms; }
+    .gooey-dock.open .gooey-main-icon { transform: rotate(45deg); }
+    .gooey-main-icon { display: inline-block; transition: transform 0.34s var(--ease-bouncy); }
+
+    .receipt {
+      margin-top: 12px; padding: 14px; border-radius: var(--radius);
+      border: 1px solid var(--border-strong); background: var(--bg-2);
+      animation: receipt-in 0.45s var(--ease-expo);
+    }
+    @keyframes receipt-in {
+      from { opacity: 0; transform: translateY(8px) scale(0.97); filter: blur(5px); }
+      to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+    }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .toast {
+      position: fixed; bottom: 26px; left: 50%; transform: translate(-50%, 16px);
+      background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--ink);
+      padding: 10px 18px; border-radius: 999px; font-size: 13px; font-weight: 500;
+      z-index: 70; opacity: 0; pointer-events: none;
+      box-shadow: 0 14px 36px rgba(0,0,0,0.55);
+      transition: transform 0.3s var(--ease-expo), opacity 0.28s ease;
+    }
+    .toast.show { transform: translate(-50%, 0); opacity: 1; }
+
+    /* =====================================================================
+       One-Take Cinema Camera, Ghost Cursor, Live docker-compose & iOS Notifications
+       ===================================================================== */
+    body.cinema-mode, body.cinema-mode * { cursor: none !important; }
+    body.cinema-mode .cinema-exit-btn, body.cinema-mode .cinema-exit-btn * { cursor: pointer !important; }
+
+    #appView {
+      transition: transform 0.95s cubic-bezier(0.65, 0, 0.35, 1), transform-origin 0.95s cubic-bezier(0.65, 0, 0.35, 1);
+      will-change: transform;
+    }
+
+    .cinema-exit-btn {
+      position: fixed;
+      top: 16px;
+      right: 20px;
+      z-index: 120;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(14, 14, 19, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: var(--ink);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-10px);
+      transition: opacity 0.3s ease, transform 0.35s var(--ease-expo);
+    }
+    .cinema-exit-btn.open { opacity: 1; pointer-events: auto; transform: translateY(0); }
+
+    /* Ghost Motion Cursor */
+    #ghostCursor {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 115;
+      pointer-events: none;
+      opacity: 0;
+      transform: translate(-100px, -100px);
+      transition: transform 0.82s cubic-bezier(0.65, 0, 0.35, 1), opacity 0.28s ease;
+    }
+    #ghostCursor.visible { opacity: 1; }
+    #ghostCursor svg {
+      width: 24px;
+      height: 24px;
+      filter: drop-shadow(0 4px 10px rgba(0,0,0,0.65));
+      transition: transform 0.14s ease;
+    }
+    #ghostCursor.pressing svg { transform: scale(0.84); }
+    .cursor-ripple {
+      position: absolute;
+      left: 2px;
+      top: 2px;
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: 2px solid rgba(244, 244, 240, 0.85);
+      transform: translate(-50%, -50%) scale(0.2);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .cursor-ripple.pop { animation: cursor-pop 0.5s var(--ease-expo) forwards; }
+    @keyframes cursor-pop {
+      0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.2); }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(1.9); }
+    }
+
+    /* Floating Bot Companion (no blur backdrop — full crisp UI behind!) */
+    .tour-actor {
+      position: fixed;
+      z-index: 95;
+      display: flex;
+      align-items: flex-end;
+      gap: 14px;
+      max-width: min(440px, 90vw);
+      pointer-events: none;
+      opacity: 0;
+      transition:
+        left 0.9s cubic-bezier(0.65, 0, 0.35, 1),
+        top 0.9s cubic-bezier(0.65, 0, 0.35, 1),
+        opacity 0.35s ease;
+    }
+    .tour-actor.open { opacity: 1; }
+    .tour-bot-float { flex-shrink: 0; animation: bot-hover-float 3s ease-in-out infinite; }
+    @keyframes bot-hover-float {
+      0%, 100% { transform: translateY(0px) rotate(-2deg); }
+      50% { transform: translateY(-9px) rotate(2deg); }
+    }
+    .tour-bubble {
+      background: rgba(15, 15, 22, 0.92);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 18px 18px 18px 4px;
+      padding: 15px 18px;
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
+      animation: bubble-pop 0.42s var(--ease-bouncy);
+    }
+    @keyframes bubble-pop {
+      from { opacity: 0; transform: scale(0.92) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .tour-step-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--green);
+      margin-bottom: 4px;
+    }
+    .tour-title { font-size: 15px; font-weight: 700; margin: 0 0 5px; letter-spacing: -0.01em; }
+    .tour-text { font-size: 12.5px; color: #cfcfda; margin: 0; line-height: 1.5; }
+
+    /* Floating Draggable docker-compose.yml Window */
+    #composeStage {
+      position: fixed;
+      left: 16%;
+      top: 22%;
+      width: min(460px, 90vw);
+      z-index: 96;
+      background: rgba(12, 12, 17, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 14px;
+      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255,255,255,0.05);
+      overflow: hidden;
+      opacity: 0;
+      transform: scale(0.88) translateY(20px);
+      pointer-events: none;
+      transition:
+        left 0.9s cubic-bezier(0.65, 0, 0.35, 1),
+        top 0.9s cubic-bezier(0.65, 0, 0.35, 1),
+        transform 0.55s var(--ease-expo),
+        opacity 0.38s ease;
+    }
+    #composeStage.open { opacity: 1; transform: scale(1) translateY(0); }
+    .compose-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: #171720;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+    .mac-dots { display: flex; gap: 6px; }
+    .mac-dots span { width: 10px; height: 10px; border-radius: 999px; display: inline-block; }
+    .compose-body {
+      padding: 14px 16px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.65;
+      color: #d4d4d8;
+      white-space: pre;
+    }
+    .code-line { display: block; padding: 0 6px; border-radius: 4px; transition: background 0.2s ease; }
+    .code-line.selected { background: rgba(56, 189, 248, 0.22); box-shadow: inset 2px 0 0 #38bdf8; }
+    .code-caret {
+      display: inline-block;
+      width: 7px;
+      height: 13px;
+      background: #f4f4f0;
+      vertical-align: -2px;
+      margin-left: 1px;
+      animation: caret-blink 0.8s steps(2) infinite;
+    }
+    @keyframes caret-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+    .syn-k { color: #7dd3fc; }
+    .syn-s { color: #34d399; }
+    .syn-c { color: #6b7280; }
+
+    /* iOS-Style Notification Stack with Native App Palettes */
+    #iosStack {
+      position: fixed;
+      top: 64px;
+      right: 22px;
+      width: min(350px, 88vw);
+      z-index: 105;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: none;
+    }
+    .ios-notif {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      padding: 12px 14px;
+      border-radius: 18px;
+      backdrop-filter: blur(22px) saturate(1.5);
+      -webkit-backdrop-filter: blur(22px) saturate(1.5);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+      transform: translateX(40px) scale(0.94);
+      opacity: 0;
+      animation: ios-in 0.52s var(--ease-bouncy) forwards;
+    }
+    @keyframes ios-in {
+      to { transform: translateX(0) scale(1); opacity: 1; }
+    }
+    .ios-notif.app-whatsapp { background: linear-gradient(135deg, rgba(11, 36, 26, 0.92), rgba(7, 22, 16, 0.92)); border-color: rgba(37, 211, 102, 0.36); }
+    .ios-notif.app-discord  { background: linear-gradient(135deg, rgba(35, 39, 78, 0.92), rgba(24, 26, 46, 0.92)); border-color: rgba(88, 101, 242, 0.42); }
+    .ios-notif.app-gmail    { background: linear-gradient(135deg, rgba(54, 20, 20, 0.92), rgba(28, 14, 16, 0.92)); border-color: rgba(234, 67, 53, 0.42); }
+    .ios-notif.app-slack    { background: linear-gradient(135deg, rgba(52, 18, 38, 0.92), rgba(26, 13, 22, 0.92)); border-color: rgba(224, 30, 90, 0.42); }
+    .ios-notif.app-telegram { background: linear-gradient(135deg, rgba(14, 39, 54, 0.92), rgba(10, 23, 34, 0.92)); border-color: rgba(38, 165, 228, 0.42); }
+
+    .ios-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-weight: 700;
+      font-size: 14px;
+      color: #fff;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.3);
+    }
+    .ios-icon.whatsapp { background: linear-gradient(180deg, #25d366, #128c7e); }
+    .ios-icon.discord  { background: linear-gradient(180deg, #5865f2, #4752c4); }
+    .ios-icon.gmail    { background: linear-gradient(180deg, #ea4335, #c5221f); }
+    .ios-icon.slack    { background: linear-gradient(180deg, #e01e5a, #4a154b); }
+    .ios-icon.telegram { background: linear-gradient(180deg, #2aabee, #229ed9); }
+
+    .ios-content { flex: 1; min-width: 0; }
+    .ios-top { display: flex; align-items: center; justify-content: space-between; font-size: 11px; margin-bottom: 2px; }
+    .ios-app-name { font-weight: 700; letter-spacing: 0.01em; color: #fff; }
+    .ios-time { color: rgba(255,255,255,0.55); font-size: 10px; }
+    .ios-title { font-weight: 600; font-size: 12.5px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ios-body { font-size: 11.5px; color: rgba(244,244,248,0.82); line-height: 1.38; margin-top: 2px; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- SVG Filter for Libraries.dev Liquid Gooey -->
+  <svg width="0" height="0" style="position:absolute;" aria-hidden="true">
+    <defs>
+      <filter id="kernus-goo">
+        <feGaussianBlur in="SourceGraphic" stdDeviation="8" result="blur" />
+        <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="goo" />
+        <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- DistortionWave Portal -->
+  <div id="distortionOverlay" aria-hidden="true"></div>
+
+  <!-- ===================================================================
+       ONE-TAKE ONBOARDING & AUTH STAGE
+       =================================================================== -->
+  <div id="authView" class="onboard-stage hidden">
+    <div class="onboard-frame">
+      <div class="onboard-steps-dots" id="stepDots">
+        <div class="step-pill active" id="dot-0"></div>
+        <div class="step-pill" id="dot-1"></div>
+        <div class="step-pill" id="dot-2"></div>
+      </div>
+
+      <div class="beam-wrap" id="authBeam" data-active="true">
+        <div class="take-viewport">
+          <div class="take-track" id="takeTrack">
+            <!-- TAKE 1: Meet your Kernus Sentinel Bot -->
+            <div class="take-slide">
+              <div class="row" style="margin-bottom:14px;">
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <span class="metal-text" style="font-weight:700;font-size:20px;letter-spacing:0.08em;">KERNUS</span>
+                  <span class="metal-badge">OPEN SOURCE</span>
+                </div>
+                <span class="badge b-gray" id="authHostTag">self-hosted</span>
+              </div>
+              <h1 style="margin:0 0 6px;font-size:26px;letter-spacing:-0.03em;line-height:1.15;">Choose your Docker Sentinel</h1>
+              <p class="muted" style="margin:0;font-size:13px;">Your bot watches containers 24/7, catches OOM kills at the exact millisecond they die, and grabs the last 100 log lines before Docker removes them.</p>
+
+              <div class="bot-picker" id="botPicker"></div>
+
+              <div class="row" style="margin-top:8px;">
+                <span class="muted mono" style="font-size:11px;">Click any bot to wake it up</span>
+                <div class="metal-btn-wrap">
+                  <button class="metal-btn" type="button" onclick="goTake(1, event)">Continue with <span id="chosenBotLabel">Sentinel</span> →</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAKE 2: Vault Setup / Sign In -->
+            <div class="take-slide">
+              <div class="row" style="margin-bottom:14px;">
+                <div style="display:flex;align-items:center;gap:12px;">
+                  <canvas id="take2Bot" width="84" height="84" style="width:56px;height:56px;cursor:pointer;"></canvas>
+                  <div>
+                    <strong id="authTitle" style="font-size:18px;display:block;">Create your local vault</strong>
+                    <span id="authSubtitle" class="muted" style="font-size:12px;">100% local SQLite + bcrypt. Zero external cloud.</span>
+                  </div>
+                </div>
+                <button class="btn btn-secondary btn-sm" type="button" onclick="goTake(0, event)">← Back</button>
+              </div>
+
+              <form id="authForm">
+                <div class="field">
+                  <div class="field-label">Username</div>
+                  <input class="k-input" id="authUser" required minlength="3" autocomplete="username" placeholder="admin" />
+                </div>
+                <div class="field">
+                  <div class="field-label">Password</div>
+                  <input class="k-input" id="authPass" type="password" required minlength="6" autocomplete="current-password" placeholder="At least 6 characters" />
+                </div>
+                <div id="authErr" style="color:var(--red);font-size:12px;margin-bottom:12px;min-height:16px;"></div>
+                <div class="row">
+                  <span class="muted mono" style="font-size:11px;">Signed HMAC cookie · survives restarts</span>
+                  <div class="metal-btn-wrap">
+                    <button class="metal-btn" type="submit" id="authSubmit">Unlock Kernus →</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            <!-- TAKE 3: Ready to Launch (One-Take Transition into Dashboard) -->
+            <div class="take-slide" style="text-align:center;">
+              <div style="display:flex;justify-content:center;margin-bottom:12px;">
+                <canvas id="take3Bot" width="144" height="144" style="width:96px;height:96px;cursor:pointer;"></canvas>
+              </div>
+              <span class="metal-badge" style="margin-bottom:10px;">SENTINEL ONLINE</span>
+              <h2 style="margin:6px 0 8px;font-size:24px;letter-spacing:-0.02em;"><span id="readyBotName">Sentinel</span> is watching your fleet</h2>
+              <p class="muted" style="max-width:440px;margin:0 auto 22px;font-size:13px;">
+                Connect Resend, SMTP, WhatsApp Cloud API, Twilio, or Discord inside Notifiers — or mount <span class="mono">kernus.yaml</span> for GitOps.
+              </p>
+              <div class="metal-btn-wrap">
+                <button class="metal-btn" type="button" onclick="enterDashboard(event)">Enter Live Telemetry →</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MAIN APPLICATION SHELL
+       =================================================================== -->
+  <div id="appView" class="shell hidden">
+    <header>
+      <div class="nav">
+        <div class="bot-presence" id="headerBotWrap" title="Click your Sentinel bot!">
+          <canvas id="headerBot" width="72" height="72" style="width:44px;height:44px;"></canvas>
+          <div>
+            <div class="bot-presence-name">
+              <span class="metal-text" style="letter-spacing:0.06em;">KERNUS</span>
+              <span class="badge b-gray" id="hostBadge">host</span>
+            </div>
+            <div class="bot-presence-status mono" id="botActivityText">Connecting telemetry stream...</div>
+          </div>
+        </div>
+
+        <nav class="tabs" id="tabBar" aria-label="Primary navigation">
+          <div class="tab-slider" id="tabSlider"></div>
+          <button class="tab-btn active" data-tab="dashboard">Containers <span class="tab-count" id="cntContainers">0</span></button>
+          <button class="tab-btn" data-tab="incidents">Incidents <span class="tab-count" id="cntIncidents">0</span></button>
+          <button class="tab-btn" data-tab="notifiers">Notifiers <span class="tab-count" id="cntNotifiers">0</span></button>
+          <button class="tab-btn" data-tab="rules">Rules &amp; YAML</button>
+        </nav>
+
+        <div class="row">
+          <a class="btn btn-secondary btn-sm" href="/story.html">✦ Story</a>
+          <button class="btn btn-secondary btn-sm" onclick="startInteractiveTour(event)">Tour</button>
+          <button class="btn btn-secondary btn-sm" id="btnLogout">Sign out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- DASHBOARD -->
+      <section id="tab-dashboard">
+        <div class="grid grid-4" style="margin-bottom:18px;">
+          <div class="card metric-card">
+            <div class="stat-label">Running <span class="badge b-green">LIVE</span></div>
+            <div class="stat-value num" id="statRunning">0</div>
+            <div class="stat-sub mono" id="statTotalSub">0 tracked containers</div>
+          </div>
+          <div class="card metric-card">
+            <div class="stat-label">Issues <span class="badge b-gray" id="issueBadge">NOMINAL</span></div>
+            <div class="stat-value num" id="statIssues">0</div>
+            <div class="stat-sub mono">unhealthy or stopped</div>
+          </div>
+          <div class="card metric-card">
+            <div class="stat-label">Host CPU / RAM</div>
+            <div class="stat-value num" id="statHostCPU">—</div>
+            <div class="bar-track"><div class="bar-fill" id="barHostMem"></div></div>
+          </div>
+          <div class="card metric-card">
+            <div class="stat-label">Host Disk</div>
+            <div class="stat-value num" id="statHostDisk">—</div>
+            <div class="bar-track"><div class="bar-fill" id="barHostDisk"></div></div>
+          </div>
+        </div>
+
+        <div id="latestIncidentWrap" class="hidden" style="margin-bottom:18px;">
+          <div class="beam-wrap" data-active="true" data-tone="sunset">
+            <div class="beam-inner" style="padding:14px 18px;">
+              <div class="row">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <span class="badge b-red" id="latestIncType">OOM_KILL</span>
+                  <strong id="latestIncTitle">—</strong>
+                  <span class="muted mono" id="latestIncTime" style="font-size:12px;"></span>
+                </div>
+                <button class="btn btn-secondary btn-sm" onclick="switchTab('incidents')">Inspect crash logs →</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:0;overflow:hidden;">
+          <div class="table-head-bar" style="padding:16px 18px 0;">
+            <div>
+              <strong>Container Fleet</strong>
+              <span class="muted mono" id="lastUpdate" style="margin-left:10px;font-size:12px;">Syncing...</span>
+            </div>
+            <div class="beam-line search-box" id="searchBeam" data-active="false">
+              <input id="filterInput" type="text" placeholder="Filter by name or label..." autocomplete="off" />
+              <span class="kbd">/</span>
+            </div>
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Container</th>
+                  <th>Status</th>
+                  <th>Health</th>
+                  <th>CPU Trend (60pts)</th>
+                  <th>Memory</th>
+                  <th>Restarts</th>
+                </tr>
+              </thead>
+              <tbody id="containersBody">
+                <tr><td colspan="6" class="muted" style="padding:28px;text-align:center;">Waiting for Docker telemetry stream...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- INCIDENTS -->
+      <section id="tab-incidents" class="hidden">
+        <div class="row" style="margin-bottom:16px;">
+          <div>
+            <strong style="font-size:16px;">Crash &amp; Alert Timeline</strong>
+            <div class="muted" style="font-size:12px;">Frozen 100-line log tails captured at container death.</div>
+          </div>
+          <button class="btn btn-secondary btn-sm" onclick="loadIncidents()">Refresh</button>
+        </div>
+        <div id="incidentsList" class="grid"></div>
+      </section>
+
+      <!-- NOTIFIERS -->
+      <section id="tab-notifiers" class="hidden">
+        <div class="grid grid-2">
+          <div class="card">
+            <div class="row" style="margin-bottom:14px;">
+              <strong>Add Notification Channel</strong>
+              <span class="metal-badge">AES-256-GCM</span>
+            </div>
+            <form id="notifierForm">
+              <div class="field">
+                <div class="field-label">Channel Name</div>
+                <input class="k-input" id="nName" placeholder="e.g. prod-resend" required />
+              </div>
+              <div class="field">
+                <div class="field-label">Provider</div>
+                <div class="k-select" id="providerSelect" data-value="resend"></div>
+              </div>
+              <div id="dynamicNotifierFields"></div>
+              <div class="k-switch-row" id="swNotifEnabled" data-checked="true" onclick="toggleSwitch(this)">
+                <span>Channel Enabled</span>
+                <div class="k-switch-track"><div class="k-switch-thumb"></div></div>
+              </div>
+              <button class="btn" type="submit" style="margin-top:8px;">Save Channel</button>
+            </form>
+          </div>
+
+          <div class="beam-wrap" id="testBeam" data-active="false">
+            <div class="beam-inner" style="padding:18px;height:100%;">
+              <div class="row" style="margin-bottom:14px;">
+                <strong>Configured Channels</strong>
+                <div class="metal-btn-wrap">
+                  <button class="metal-btn" style="padding:6px 14px;font-size:12px;" type="button" onclick="testAllNotifiers(event)">Send Test Alert</button>
+                </div>
+              </div>
+              <div id="notifiersList" class="grid"></div>
+              <div id="testReceiptArea"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RULES & YAML -->
+      <section id="tab-rules" class="hidden">
+        <div class="grid grid-2">
+          <div class="card">
+            <div class="row" style="margin-bottom:14px;">
+              <strong>Alert Rules</strong>
+              <a class="btn btn-secondary btn-sm" href="/api/export/yaml">Export kernus.yaml</a>
+            </div>
+            <form id="rulesForm">
+              <div class="k-switch-row" id="rCrash" data-checked="true" onclick="toggleSwitch(this)"><span>Alert on container crash (non-zero exit)</span><div class="k-switch-track"><div class="k-switch-thumb"></div></div></div>
+              <div class="k-switch-row" id="rOOM" data-checked="true" onclick="toggleSwitch(this)"><span>Alert on OOM Kill (Exit 137)</span><div class="k-switch-track"><div class="k-switch-thumb"></div></div></div>
+              <div class="k-switch-row" id="rUnhealthy" data-checked="true" onclick="toggleSwitch(this)"><span>Alert on unhealthy status</span><div class="k-switch-track"><div class="k-switch-thumb"></div></div></div>
+              <div class="k-switch-row" id="rRecovery" data-checked="true" onclick="toggleSwitch(this)"><span>Notify on recovery</span><div class="k-switch-track"><div class="k-switch-thumb"></div></div></div>
+
+              <div class="field" style="margin-top:12px;">
+                <div class="field-label">Cooldown (seconds)</div>
+                <div class="k-stepper"><button type="button" onclick="stepVal('rCooldown',-60,10)">−</button><input id="rCooldown" type="number" value="900" /><button type="button" onclick="stepVal('rCooldown',60,10)">+</button></div>
+              </div>
+
+              <div class="k-switch-row" id="rCPUEn" data-checked="true" onclick="toggleSwitch(this)"><span>High CPU Alert</span><div class="k-switch-track"><div class="k-switch-thumb"></div></div></div>
+              <div class="grid grid-2" style="margin-bottom:12px;">
+                <div class="field" style="margin:0;"><div class="field-label">CPU Threshold (%)</div><div class="k-stepper"><button type="button" onclick="stepVal('rCPUThr',-5,10)">−</button><input id="rCPUThr" type="number" value="85" /><button type="button" onclick="stepVal('rCPUThr',5,10)">+</button></div></div>
+                <div class="field" style="margin:0;"><div class="field-label">Sustain For (s)</div><div class="k-stepper"><button type="button" onclick="stepVal('rCPUFor',-30,0)">−</button><input id="rCPUFor" type="number" value="120" /><button type="button" onclick="stepVal('rCPUFor',30,0)">+</button></div></div>
+              </div>
+
+              <div class="k-switch-row" id="rMemEn" data-checked="true" onclick="toggleSwitch(this)"><span>High Memory Alert</span><div class="k-switch-track"><div class="k-switch-thumb"></div></div></div>
+              <div class="grid grid-2" style="margin-bottom:12px;">
+                <div class="field" style="margin:0;"><div class="field-label">Memory Threshold (%)</div><div class="k-stepper"><button type="button" onclick="stepVal('rMemThr',-5,10)">−</button><input id="rMemThr" type="number" value="90" /><button type="button" onclick="stepVal('rMemThr',5,10)">+</button></div></div>
+                <div class="field" style="margin:0;"><div class="field-label">Sustain For (s)</div><div class="k-stepper"><button type="button" onclick="stepVal('rMemFor',-30,0)">−</button><input id="rMemFor" type="number" value="120" /><button type="button" onclick="stepVal('rMemFor',30,0)">+</button></div></div>
+              </div>
+
+              <div class="k-switch-row" id="rRestartEn" data-checked="true" onclick="toggleSwitch(this)"><span>Restart Loop Alert</span><div class="k-switch-track"><div class="k-switch-thumb"></div></div></div>
+              <div class="grid grid-2" style="margin-bottom:12px;">
+                <div class="field" style="margin:0;"><div class="field-label">Restarts</div><div class="k-stepper"><button type="button" onclick="stepVal('rRestartThr',-1,1)">−</button><input id="rRestartThr" type="number" value="3" /><button type="button" onclick="stepVal('rRestartThr',1,1)">+</button></div></div>
+                <div class="field" style="margin:0;"><div class="field-label">Window (s)</div><div class="k-stepper"><button type="button" onclick="stepVal('rRestartWin',-60,60)">−</button><input id="rRestartWin" type="number" value="600" /><button type="button" onclick="stepVal('rRestartWin',60,60)">+</button></div></div>
+              </div>
+
+              <div class="k-switch-row" id="rHostDiskEn" data-checked="true" onclick="toggleSwitch(this)"><span>Host Disk Alert</span><div class="k-switch-track"><div class="k-switch-thumb"></div></div></div>
+              <div class="grid grid-2" style="margin-bottom:14px;">
+                <div class="field" style="margin:0;"><div class="field-label">Disk Threshold (%)</div><div class="k-stepper"><button type="button" onclick="stepVal('rHostDiskThr',-5,10)">−</button><input id="rHostDiskThr" type="number" value="85" /><button type="button" onclick="stepVal('rHostDiskThr',5,10)">+</button></div></div>
+                <div class="field" style="margin:0;"><div class="field-label">Sustain For (s)</div><div class="k-stepper"><button type="button" onclick="stepVal('rHostDiskFor',-30,10)">−</button><input id="rHostDiskFor" type="number" value="60" /><button type="button" onclick="stepVal('rHostDiskFor',30,10)">+</button></div></div>
+              </div>
+
+              <button class="btn" type="submit">Save Alert Rules</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <strong style="display:block;margin-bottom:10px;">Per-Container Docker Labels</strong>
+            <p class="muted" style="margin-top:0;font-size:13px;">Attach labels directly in <span class="mono">docker-compose.yml</span> to control alerts per service:</p>
+            <pre class="logs"><span class="log-info">services:
+  postgres:
+    image: postgres:16
+    labels:</span>
+      <span class="log-warn">- "kernus.down=true"</span>           <span class="muted"># alert even on clean_stop / exit 0</span>
+      <span class="log-warn">- "kernus.down.grace=30s"</span>      <span class="muted"># ignore quick redeploys</span>
+      <span class="log-info">- "kernus.cpu.threshold=95"</span>    <span class="muted"># custom CPU limit</span>
+      <span class="log-info">- "kernus.memory.threshold=92"</span> <span class="muted"># custom RAM limit</span>
+      <span class="log-info">- "kernus.severity=critical"</span>   <span class="muted"># override severity</span>
+      <span class="log-err">- "kernus.ignore=true"</span>         <span class="muted"># exclude sidecars</span></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Libraries.dev Liquid Gooey Quick-Action Dock -->
+    <div class="gooey-dock" id="gooeyDock">
+      <div class="gooey-liquid-layer" aria-hidden="true">
+        <div class="gooey-blob g-1"></div>
+        <div class="gooey-blob g-2"></div>
+        <div class="gooey-blob g-3"></div>
+        <div class="gooey-blob"></div>
+      </div>
+      <div class="gooey-controls">
+        <button class="gooey-btn sat g-1" title="Send Test Alert" onclick="switchTab('notifiers'); testAllNotifiers(event); toggleGooey(false);">⚡</button>
+        <button class="gooey-btn sat g-2" title="Export kernus.yaml" onclick="window.location='/api/export/yaml'; toggleGooey(false);">↓</button>
+        <button class="gooey-btn sat g-3" title="Change Sentinel Bot" onclick="openBotSwitcher(event); toggleGooey(false);">✦</button>
+        <button class="gooey-btn" aria-label="Quick Actions" onclick="toggleGooey()"><span class="gooey-main-icon">+</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONTAINER INSPECTOR DRAWER -->
+  <div id="drawerBackdrop" class="drawer-backdrop" onclick="closeDrawer()"></div>
+  <aside id="inspectorDrawer" class="drawer" aria-label="Container Inspector">
+    <div class="row" style="margin-bottom:16px;">
+      <div>
+        <strong id="drName" style="font-size:17px;">—</strong>
+        <div id="drId" class="muted mono" style="font-size:12px;">—</div>
+      </div>
+      <button class="btn btn-secondary btn-sm" onclick="closeDrawer()">Close</button>
+    </div>
+    <div id="drBody"></div>
+  </aside>
+
+  <!-- ONE-TAKE CINEMA TOUR ELEMENTS (NO BLURRED BACKDROP) -->
+  <button id="cinemaExitBtn" class="cinema-exit-btn" onclick="endTour(event)">
+    <span style="width:7px;height:7px;border-radius:99px;background:var(--green);display:inline-block;"></span>
+    <span>CINEMA TOUR · ESC to exit</span>
+  </button>
+
+  <div id="ghostCursor" aria-hidden="true">
+    <div class="cursor-ripple" id="cursorRipple"></div>
+    <svg viewBox="0 0 24 24" fill="none">
+      <path d="M4.5 3.2L19.2 11.4L12.6 13.1L9.6 19.6L4.5 3.2Z" fill="#f4f4f0" stroke="#060608" stroke-width="1.6" stroke-linejoin="round"/>
+    </svg>
+  </div>
+
+  <div id="composeStage" aria-hidden="true">
+    <div class="compose-bar" id="composeBar">
+      <div class="mac-dots">
+        <span style="background:#ef4444;"></span>
+        <span style="background:#f59e0b;"></span>
+        <span style="background:#10b981;"></span>
+      </div>
+      <span>docker-compose.yml — edited by Sentinel</span>
+      <span class="badge b-green" style="font-size:9px;">LIVE</span>
+    </div>
+    <div class="compose-body" id="composeBody"></div>
+  </div>
+
+  <div id="iosStack" aria-live="polite"></div>
+
+  <div id="tourActor" class="tour-actor" role="dialog" aria-label="Kernus Guided Tour">
+    <div class="tour-bot-float">
+      <canvas id="tourBot" width="128" height="128" style="width:76px;height:76px;"></canvas>
+    </div>
+    <div class="tour-bubble" id="tourBubble"></div>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script>
+    /* =====================================================================
+       Libraries.dev — Plush 3D-Shaded BotAvatar Engine (2D Canvas, pointer-tracking eyes,
+       blink, hop-on-click, idle look-around & working bounce)
+       ===================================================================== */
+    const BOTS = {
+      sentinel: { name: 'Sentinel', role: 'OOM & Crash Guard', shape: 'drop',  cTop: '#ff8a65', cMid: '#ff5252', cDark: '#9a1b2f', rim: '#ffd6cc' },
+      pulse:    { name: 'Pulse',    role: 'Spike Watcher',     shape: 'star',  cTop: '#fde047', cMid: '#f59e0b', cDark: '#92400e', rim: '#fef9c3' },
+      ghost:    { name: 'Ghost',    role: 'Log Archivist',     shape: 'ghost', cTop: '#67e8f9', cMid: '#06b6d4', cDark: '#164e63', rim: '#cffafe' },
+      emerald:  { name: 'Mint',     role: 'Uptime Keeper',     shape: 'hex',   cTop: '#6ee7b7', cMid: '#10b981', cDark: '#065f46', rim: '#d1fae5' }
+    };
+
+    let selectedBotKey = localStorage.getItem('kernus_bot') || 'sentinel';
+    if (!BOTS[selectedBotKey]) selectedBotKey = 'sentinel';
+
+    const pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    window.addEventListener('pointermove', (e) => { pointer.x = e.clientX; pointer.y = e.clientY; }, { passive: true });
+
+    const botInstances = [];
+    class PlushBotAvatar {
+      constructor(canvas, key, state = 'default') {
+        this.canvas = canvas;
+        this.ctx = canvas.getContext('2d');
+        this.key = key;
+        this.state = state;
+        this.seed = Math.random() * 100;
+        this.hopUntil = 0;
+        this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cssW = parseFloat(canvas.style.width) || 64;
+        this.size = cssW;
+        canvas.width = Math.round(cssW * this.dpr);
+        canvas.height = Math.round(cssW * this.dpr);
+        this.ctx.scale(this.dpr, this.dpr);
+        canvas.addEventListener('click', () => this.hop());
+      }
+      setKey(k) { if (BOTS[k]) this.key = k; }
+      setState(s) { this.state = s; }
+      hop() { this.hopUntil = performance.now() + 540; }
+
+      drawShape(ctx, shape, r) {
+        ctx.beginPath();
+        if (shape === 'drop') {
+          // Organic plush rounded triangle (matching the reference bot silhouette)
+          ctx.moveTo(0, -r * 0.96);
+          ctx.bezierCurveTo(r * 0.55, -r * 0.92, r * 1.05, r * 0.25, r * 0.92, r * 0.72);
+          ctx.bezierCurveTo(r * 0.78, r * 1.04, -r * 0.78, r * 1.04, -r * 0.92, r * 0.72);
+          ctx.bezierCurveTo(-r * 1.05, r * 0.25, -r * 0.55, -r * 0.92, 0, -r * 0.96);
+        } else if (shape === 'star') {
+          for (let i = 0; i < 10; i++) {
+            const ang = (i * Math.PI) / 5 - Math.PI / 2;
+            const rad = i % 2 === 0 ? r * 0.96 : r * 0.68;
+            const x = Math.cos(ang) * rad, y = Math.sin(ang) * rad;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+        } else if (shape === 'ghost') {
+          ctx.arc(0, -r * 0.12, r * 0.84, Math.PI, 0, false);
+          ctx.bezierCurveTo(r * 0.84, r * 0.95, r * 0.42, r * 0.95, 0, r * 0.86);
+          ctx.bezierCurveTo(-r * 0.42, r * 0.95, -r * 0.84, r * 0.95, -r * 0.84, -r * 0.12);
+        } else {
+          for (let i = 0; i < 6; i++) {
+            const ang = (i * Math.PI) / 3 - Math.PI / 6;
+            const x = Math.cos(ang) * r * 0.92, y = Math.sin(ang) * r * 0.92;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+        }
+        ctx.closePath();
+      }
+
+      draw(now) {
+        const ctx = this.ctx;
+        const s = this.size;
+        const spec = BOTS[this.key] || BOTS.sentinel;
+        ctx.clearRect(0, 0, s, s);
+
+        const t = this.reduced ? 0 : (now * 0.001 + this.seed);
+        const working = this.state === 'working';
+
+        // Bounce & click hop physics
+        let dy = Math.sin(t * (working ? 6.5 : 2.1)) * (working ? s * 0.065 : s * 0.024);
+        let sx = 1, sy = 1;
+        if (now < this.hopUntil && !this.reduced) {
+          const p = 1 - (this.hopUntil - now) / 540;
+          dy -= Math.sin(p * Math.PI) * s * 0.16;
+          sx = 1 + Math.sin(p * Math.PI * 2) * 0.1;
+          sy = 1 - Math.sin(p * Math.PI * 2) * 0.1;
+        }
+
+        const cx = s / 2;
+        const cy = s * 0.54 + dy;
+        const r = s * 0.36;
+
+        // Ground shadow
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.38)';
+        ctx.beginPath();
+        ctx.ellipse(cx, s * 0.89, r * 0.72, r * 0.16, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Plush body with 3D studio radial shading + rim light
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(sx, sy);
+
+        const grad = ctx.createRadialGradient(-r * 0.28, -r * 0.38, r * 0.08, 0, r * 0.12, r * 1.15);
+        grad.addColorStop(0, spec.cTop);
+        grad.addColorStop(0.58, spec.cMid);
+        grad.addColorStop(1, spec.cDark);
+
+        ctx.shadowColor = spec.cMid;
+        ctx.shadowBlur = s * 0.14;
+        this.drawShape(ctx, spec.shape, r);
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        // Studio rim highlight
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = Math.max(1, s * 0.022);
+        ctx.strokeStyle = spec.rim + '88';
+        ctx.stroke();
+
+        // Eye tracking toward nearby pointer
+        const rect = this.canvas.getBoundingClientRect();
+        let lookX = Math.sin(t * 0.9) * r * 0.08;
+        let lookY = Math.cos(t * 0.7) * r * 0.04;
+        if (rect.width > 0 && !this.reduced) {
+          const dx = pointer.x - (rect.left + rect.width / 2);
+          const dyP = pointer.y - (rect.top + rect.height / 2);
+          const dist = Math.hypot(dx, dyP) || 1;
+          const pull = Math.min(1, 220 / dist);
+          lookX = (dx / dist) * r * 0.13 * pull;
+          lookY = (dyP / dist) * r * 0.09 * pull;
+        }
+
+        // Natural blink
+        const blinkCycle = (t * 0.65) % 4.2;
+        const eyeScaleY = (blinkCycle > 4.02 && !this.reduced) ? 0.14 : 1;
+
+        const eyeSep = r * 0.34;
+        const eyeY = r * 0.08 + lookY;
+        const eyeR = Math.max(1.8, r * 0.155);
+
+        // Eyes: sleeping (closed arcs + Zzz) vs awake / worried
+        if (this.state === 'sleeping') {
+          ctx.strokeStyle = '#0e0e14';
+          ctx.lineWidth = Math.max(1.6, r * 0.09);
+          ctx.lineCap = 'round';
+          [-eyeSep, eyeSep].forEach(ex => {
+            ctx.beginPath();
+            ctx.arc(ex, eyeY + 1.5, eyeR * 1.05, 0.15 * Math.PI, 0.85 * Math.PI);
+            ctx.stroke();
+          });
+        } else {
+          [-eyeSep, eyeSep].forEach(ex => {
+            ctx.save();
+            ctx.translate(ex + lookX, eyeY);
+            ctx.scale(1, eyeScaleY);
+            ctx.fillStyle = '#0e0e14';
+            ctx.beginPath();
+            ctx.arc(0, 0, eyeR, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            ctx.beginPath();
+            ctx.arc(-eyeR * 0.3, -eyeR * 0.32, eyeR * 0.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          });
+          if (working) {
+            ctx.strokeStyle = '#0e0e14';
+            ctx.lineWidth = Math.max(1.2, r * 0.08);
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(lookX, eyeY + r * 0.22, r * 0.14, 0.15 * Math.PI, 0.85 * Math.PI);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+
+        // Health Easter Eggs: Zzz when healthy & idle, blue sweat drop when CPU > 85% or issues!
+        if (this.state === 'sleeping') {
+          ctx.font = `700 ${Math.max(8, Math.round(s * 0.18))}px "JetBrains Mono", monospace`;
+          const ph = (t * 0.6) % 1;
+          ctx.fillStyle = `rgba(244,244,240,${(Math.sin(ph * Math.PI) * 0.9).toFixed(2)})`;
+          ctx.fillText('z', s * 0.74 + ph * s * 0.12, s * 0.34 - ph * s * 0.2);
+        } else if (this.state === 'worried') {
+          const ph = (t * 1.35) % 1;
+          const sx2 = s * 0.8, sy2 = s * 0.26 + ph * s * 0.18;
+          ctx.fillStyle = `rgba(56,189,248,${(1 - ph * 0.45).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.moveTo(sx2, sy2 - 4);
+          ctx.quadraticCurveTo(sx2 + 3.5, sy2 + 1.5, sx2, sy2 + 3.5);
+          ctx.quadraticCurveTo(sx2 - 3.5, sy2 + 1.5, sx2, sy2 - 4);
+          ctx.fill();
+        }
+      }
+    }
+
+    function startBotLoop() {
+      let hidden = false;
+      document.addEventListener('visibilitychange', () => { hidden = document.hidden; });
+      function tick(now) {
+        if (!hidden) botInstances.forEach(b => b.draw(now));
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    /* =====================================================================
+       Libraries.dev — DistortionWave Trigger
+       ===================================================================== */
+    function fireDistortionWave(ev) {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const overlay = document.getElementById('distortionOverlay');
+      const ring = document.createElement('div');
+      ring.className = 'dw-ring';
+      const x = ev && ev.clientX ? ev.clientX : window.innerWidth / 2;
+      const y = ev && ev.clientY ? ev.clientY : window.innerHeight / 2;
+      const maxDim = Math.max(window.innerWidth, window.innerHeight);
+      ring.style.left = x + 'px';
+      ring.style.top = y + 'px';
+      ring.style.width = maxDim + 'px';
+      ring.style.height = maxDim + 'px';
+      overlay.appendChild(ring);
+      requestAnimationFrame(() => ring.classList.add('fire'));
+      setTimeout(() => ring.remove(), 820);
+    }
+
+    /* =====================================================================
+       Custom Controls (Zero Native HTML Select / Checkbox / Number)
+       ===================================================================== */
+    function toggleSwitch(el) {
+      const next = el.dataset.checked !== 'true';
+      el.dataset.checked = next ? 'true' : 'false';
+    }
+    function isSwitchOn(id) {
+      const el = document.getElementById(id);
+      return el && el.dataset.checked === 'true';
+    }
+    function setSwitch(id, val) {
+      const el = document.getElementById(id);
+      if (el) el.dataset.checked = val ? 'true' : 'false';
+    }
+    function stepVal(id, delta, min = 0) {
+      const inp = document.getElementById(id);
+      if (!inp) return;
+      const cur = parseFloat(inp.value || '0');
+      inp.value = Math.max(min, cur + delta);
+    }
+
+    function initCustomSelect(containerId, options, initialVal, onChange) {
+      const root = document.getElementById(containerId);
+      if (!root) return;
+      root.dataset.value = initialVal;
+      const current = options.find(o => o.value === initialVal) || options[0];
+      root.innerHTML = `
+        <button type="button" class="k-select-trigger">
+          <span class="k-select-label">${esc(current.label)}</span>
+          <svg class="k-select-chevron" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="k-select-menu">
+          ${options.map(o => `<button type="button" class="k-select-option ${o.value === initialVal ? 'selected' : ''}" data-val="${esc(o.value)}"><span>${esc(o.label)}</span><span class="mono muted" style="font-size:11px;">${esc(o.tag || '')}</span></button>`).join('')}
+        </div>
+      `;
+      const trigger = root.querySelector('.k-select-trigger');
+      trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        document.querySelectorAll('.k-select.open').forEach(s => { if (s !== root) s.classList.remove('open'); });
+        root.classList.toggle('open');
+      });
+      root.querySelectorAll('.k-select-option').forEach(opt => {
+        opt.addEventListener('click', () => {
+          root.dataset.value = opt.dataset.val;
+          root.querySelector('.k-select-label').textContent = opt.firstElementChild.textContent;
+          root.querySelectorAll('.k-select-option').forEach(x => x.classList.toggle('selected', x === opt));
+          root.classList.remove('open');
+          if (onChange) onChange(opt.dataset.val);
+        });
+      });
+    }
+    document.addEventListener('click', () => document.querySelectorAll('.k-select.open').forEach(s => s.classList.remove('open')));
+
+    /* =====================================================================
+       App State & One-Take Onboarding Flow
+       ===================================================================== */
+    let needsSetup = false;
+    let sse = null;
+    let latestState = { containers: [], history: {}, host: null };
+    let selectedContainerID = null;
+    let headerBot = null, take2Bot = null, take3Bot = null, tourBot = null;
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+    function fmtBytes(b) {
+      if (!b) return '0 B';
+      const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+      let i = 0, v = b;
+      while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+      return v.toFixed(1) + ' ' + u[i];
+    }
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    function buildBotPicker() {
+      const wrap = document.getElementById('botPicker');
+      wrap.innerHTML = Object.entries(BOTS).map(([k, b]) => `
+        <button type="button" class="bot-choice ${k === selectedBotKey ? 'selected' : ''}" data-bot="${k}">
+          <canvas id="pick-${k}" style="width:64px;height:64px;"></canvas>
+          <span class="bot-choice-name">${b.name}</span>
+          <span class="bot-choice-role">${b.role}</span>
+        </button>
+      `).join('');
+
+      Object.keys(BOTS).forEach(k => {
+        const cvs = document.getElementById('pick-' + k);
+        const inst = new PlushBotAvatar(cvs, k, k === selectedBotKey ? 'working' : 'default');
+        botInstances.push(inst);
+        const btn = cvs.closest('.bot-choice');
+        btn.addEventListener('pointerenter', () => inst.setState('working'));
+        btn.addEventListener('pointerleave', () => inst.setState(selectedBotKey === k ? 'working' : 'default'));
+        btn.addEventListener('click', () => {
+          selectedBotKey = k;
+          localStorage.setItem('kernus_bot', k);
+          inst.hop();
+          document.querySelectorAll('.bot-choice').forEach(c => c.classList.toggle('selected', c.dataset.bot === k));
+          document.getElementById('chosenBotLabel').textContent = BOTS[k].name;
+          document.getElementById('readyBotName').textContent = BOTS[k].name;
+          if (take2Bot) take2Bot.setKey(k);
+          if (take3Bot) take3Bot.setKey(k);
+          if (headerBot) headerBot.setKey(k);
+          if (tourBot) tourBot.setKey(k);
+        });
+      });
+    }
+
+    function goTake(idx, ev) {
+      if (ev) fireDistortionWave(ev);
+      document.getElementById('takeTrack').style.transform = `translateX(-${idx * (100 / 3)}%)`;
+      [0, 1, 2].forEach(i => {
+        const d = document.getElementById('dot-' + i);
+        d.classList.toggle('active', i === idx);
+        d.classList.toggle('done', i < idx);
+      });
+      if (idx === 1) setTimeout(() => document.getElementById('authUser').focus(), 350);
+    }
+
+    function enterDashboard(ev, runTour = true) {
+      fireDistortionWave(ev);
+      setTimeout(() => {
+        document.getElementById('authView').classList.add('hidden');
+        document.getElementById('appView').classList.remove('hidden');
+        requestAnimationFrame(() => positionSlider(document.querySelector('.tab-btn.active')));
+        connectSSE();
+        loadIncidents();
+        loadNotifiers();
+        loadRules();
+        if (runTour && !localStorage.getItem('kernus_tour_done')) {
+          setTimeout(() => startInteractiveTour(null), 550);
+        }
+      }, 220);
+    }
+
+    function openBotSwitcher(ev) {
+      fireDistortionWave(ev);
+      document.getElementById('appView').classList.add('hidden');
+      document.getElementById('authView').classList.remove('hidden');
+      goTake(0);
+    }
+
+    function toggleGooey(force) {
+      const dock = document.getElementById('gooeyDock');
+      if (typeof force === 'boolean') dock.classList.toggle('open', force);
+      else dock.classList.toggle('open');
+    }
+
+    function positionSlider(btn) {
+      const slider = document.getElementById('tabSlider');
+      if (!slider || !btn) return;
+      slider.style.width = btn.offsetWidth + 'px';
+      slider.style.transform = `translateX(${btn.offsetLeft - 3}px)`;
+    }
+
+    function switchTab(target) {
+      let activeBtn = null;
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        const isTarget = b.dataset.tab === target;
+        b.classList.toggle('active', isTarget);
+        if (isTarget) activeBtn = b;
+      });
+      positionSlider(activeBtn);
+      ['dashboard','incidents','notifiers','rules'].forEach(id => {
+        document.getElementById('tab-' + id).classList.toggle('hidden', id !== target);
+      });
+      if (target === 'incidents') loadIncidents();
+      if (target === 'notifiers') loadNotifiers();
+      if (target === 'rules') loadRules();
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    window.addEventListener('resize', () => positionSlider(document.querySelector('.tab-btn.active')));
+
+    const filterInput = document.getElementById('filterInput');
+    filterInput.addEventListener('input', () => {
+      document.getElementById('searchBeam').dataset.active = filterInput.value.trim() !== '' ? 'true' : 'false';
+      renderState(latestState);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === '/' && document.activeElement.tagName !== 'INPUT') {
+        if (!document.getElementById('tab-dashboard').classList.contains('hidden')) {
+          e.preventDefault(); filterInput.focus();
+        }
+      } else if (e.key === 'Escape') { closeDrawer(); toggleGooey(false); if (cinemaRunning) endTour(); }
+    });
+
+    const PROVIDERS = [
+      { value: 'resend', label: 'Resend', tag: 'Email API' },
+      { value: 'smtp', label: 'SMTP', tag: 'TLS / STARTTLS' },
+      { value: 'whatsapp_cloud', label: 'WhatsApp Cloud API', tag: 'Official Meta' },
+      { value: 'twilio', label: 'Twilio', tag: 'SMS / WhatsApp' },
+      { value: 'telegram', label: 'Telegram Bot', tag: 'Bot API' },
+      { value: 'discord', label: 'Discord', tag: 'Embeds' },
+      { value: 'slack', label: 'Slack', tag: 'Webhook' },
+      { value: 'webhook', label: 'Generic Webhook', tag: 'JSON + HMAC' }
+    ];
+
+    async function boot() {
+      if (botInstances.length === 0) {
+        buildBotPicker();
+        take2Bot = new PlushBotAvatar(document.getElementById('take2Bot'), selectedBotKey, 'default');
+        take3Bot = new PlushBotAvatar(document.getElementById('take3Bot'), selectedBotKey, 'working');
+        headerBot = new PlushBotAvatar(document.getElementById('headerBot'), selectedBotKey, 'working');
+        window.__headerBotInst = headerBot;
+        const hWrap = document.getElementById('headerBotWrap');
+        if (hWrap) {
+          hWrap.addEventListener('pointerenter', () => {
+            if (headerBot && headerBot.state === 'sleeping') {
+              window.__botAwakeUntil = Date.now() + 15000;
+              headerBot.setState('default');
+              headerBot.hop();
+            }
+          });
+        }
+        tourBot = new PlushBotAvatar(document.getElementById('tourBot'), selectedBotKey, 'working');
+        botInstances.push(take2Bot, take3Bot, headerBot, tourBot);
+        startBotLoop();
+        initCustomSelect('providerSelect', PROVIDERS, 'resend', () => renderNotifierFields());
+        renderNotifierFields();
+      }
+      document.getElementById('chosenBotLabel').textContent = BOTS[selectedBotKey].name;
+      document.getElementById('readyBotName').textContent = BOTS[selectedBotKey].name;
+
+      const res = await fetch('/api/auth/status');
+      const st = await res.json();
+      needsSetup = st.needs_setup;
+      document.getElementById('hostBadge').textContent = st.host || 'local';
+      document.getElementById('authHostTag').textContent = st.host || 'self-hosted';
+
+      if (!st.logged_in) {
+        document.getElementById('authView').classList.remove('hidden');
+        document.getElementById('appView').classList.add('hidden');
+        document.getElementById('authTitle').textContent = needsSetup ? 'Create your local vault' : 'Welcome back';
+        document.getElementById('authSubmit').textContent = needsSetup ? 'Create Admin & Arm Sentinel →' : 'Sign In →';
+        goTake(needsSetup ? 0 : 1);
+        return;
+      }
+
+      document.getElementById('authView').classList.add('hidden');
+      document.getElementById('appView').classList.remove('hidden');
+      requestAnimationFrame(() => positionSlider(document.querySelector('.tab-btn.active')));
+      connectSSE();
+      loadIncidents();
+      loadNotifiers();
+      loadRules();
+    }
+
+    document.getElementById('authForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('authErr');
+      errEl.textContent = '';
+      const url = needsSetup ? '/api/auth/setup' : '/api/auth/login';
+      const res = await fetch(url, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          username: document.getElementById('authUser').value,
+          password: document.getElementById('authPass').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) { errEl.textContent = data.error || 'Authentication failed'; return; }
+      if (needsSetup) {
+        needsSetup = false;
+        goTake(2, e.submitter ? { clientX: e.submitter.getBoundingClientRect().left, clientY: e.submitter.getBoundingClientRect().top } : null);
+      } else {
+        enterDashboard(null);
+      }
+    });
+
+    document.getElementById('btnLogout').addEventListener('click', async () => {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      if (sse) sse.close();
+      boot();
+    });
+
+    function connectSSE() {
+      if (sse) sse.close();
+      sse = new EventSource('/api/events');
+      sse.onmessage = (ev) => {
+        try {
+          latestState = JSON.parse(ev.data);
+          renderState(latestState);
+          if (selectedContainerID) updateDrawer(selectedContainerID);
+        } catch {}
+      };
+    }
+
+    function sparklineSVG(points, field, color, w = 84, h = 22) {
+      if (!points || points.length < 2) return '';
+      const vals = points.map(p => Number(p[field] || 0));
+      const max = Math.max(100, ...vals);
+      const step = w / (vals.length - 1);
+      const pts = vals.map((v, i) => `${(i * step).toFixed(1)},${(h - (Math.min(v, max) / max) * (h - 3) - 1.5).toFixed(1)}`);
+      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="vertical-align:middle;margin-left:8px;">
+        <polygon points="0,${h} ${pts.join(' ')} ${w},${h}" fill="${color}" fill-opacity="0.14"></polygon>
+        <polyline fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="${pts.join(' ')}"></polyline>
+      </svg>`;
+    }
+
+    function setBar(id, pct) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const v = Math.max(0, Math.min(100, pct || 0));
+      el.style.width = v.toFixed(1) + '%';
+      el.style.background = v >= 85 ? 'var(--red)' : (v >= 65 ? 'var(--amber)' : 'var(--green)');
+    }
+
+    function colorizeLogs(lines) {
+      return (lines || []).map(l => {
+        const low = l.toLowerCase();
+        let cls = 'log-info';
+        if (low.includes('fatal') || low.includes('error') || low.includes('panic') || low.includes('oom')) cls = 'log-err';
+        else if (low.includes('warn')) cls = 'log-warn';
+        return `<span class="${cls}">${esc(l)}</span>`;
+      }).join('\n');
+    }
+
+    function renderState(st) {
+      const all = st.containers || [];
+      const hist = st.history || {};
+      const q = (filterInput.value || '').trim().toLowerCase();
+
+      let running = 0, issues = 0, maxCPU = 0;
+      all.forEach(c => {
+        if (c.status === 'running') running++;
+        if (c.status !== 'running' || c.health === 'unhealthy') issues++;
+        if (Number(c.cpu_percent || 0) > maxCPU) maxCPU = Number(c.cpu_percent || 0);
+      });
+
+      // Reactive Header Bot Health Easter Eggs (worried sweat on CPU > 85% / issues, dozes when 100% healthy & idle)
+      if (window.__headerBotInst) {
+        if (issues > 0 || maxCPU >= 85) {
+          window.__headerBotInst.setState('worried');
+          window.__healthySince = 0;
+        } else {
+          if (!window.__healthySince) window.__healthySince = Date.now();
+          if (Date.now() - window.__healthySince > 12000 && !window.__botAwakeUntil) {
+            window.__headerBotInst.setState('sleeping');
+          } else if (window.__botAwakeUntil && Date.now() > window.__botAwakeUntil) {
+            window.__botAwakeUntil = 0;
+          } else {
+            window.__headerBotInst.setState('default');
+          }
+        }
+      }
+
+      document.getElementById('statRunning').textContent = running;
+      document.getElementById('statTotalSub').textContent = `${all.length} tracked container${all.length === 1 ? '' : 's'}`;
+      document.getElementById('statIssues').textContent = issues;
+      document.getElementById('cntContainers').textContent = all.length;
+
+      const botName = BOTS[selectedBotKey].name;
+      const activityEl = document.getElementById('botActivityText');
+      const issueBadge = document.getElementById('issueBadge');
+      if (issues > 0) {
+        issueBadge.textContent = 'ATTENTION';
+        issueBadge.className = 'badge b-red';
+        activityEl.textContent = `${botName} detected ${issues} issue${issues > 1 ? 's' : ''} — watching closely…`;
+        if (headerBot) headerBot.setState('working');
+      } else {
+        issueBadge.textContent = 'NOMINAL';
+        issueBadge.className = 'badge b-green';
+        activityEl.textContent = `${botName} is watching ${running} running container${running === 1 ? '' : 's'}…`;
+        if (headerBot) headerBot.setState('default');
+      }
+
+      if (st.host) {
+        const cpuStr = (st.host.CPUPercent || 0).toFixed(1) + '%';
+        const memPct = st.host.MemoryTotal ? (st.host.MemoryUsed / st.host.MemoryTotal) * 100 : 0;
+        const diskPct = st.host.DiskTotal ? (st.host.DiskUsed / st.host.DiskTotal) * 100 : 0;
+        document.getElementById('statHostCPU').textContent = `${cpuStr} / ${memPct.toFixed(0)}%`;
+        document.getElementById('statHostDisk').textContent = st.host.DiskTotal ? diskPct.toFixed(1) + '%' : '—';
+        setBar('barHostMem', memPct);
+        setBar('barHostDisk', diskPct);
+      }
+
+      if (st.updated_at) document.getElementById('lastUpdate').textContent = 'Synced ' + new Date(st.updated_at).toLocaleTimeString();
+
+      const list = q ? all.filter(c => (c.name || '').toLowerCase().includes(q) ||
+        Object.entries(c.labels || {}).some(([k, v]) => `${k}=${v}`.toLowerCase().includes(q))) : all;
+
+      const tbody = document.getElementById('containersBody');
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="muted" style="padding:28px;text-align:center;">No matching containers.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = list.map(c => {
+        const stCls = c.status === 'running' ? 'b-green' : 'b-red';
+        const hCls = c.health === 'healthy' ? 'b-green' : (c.health === 'unhealthy' ? 'b-red' : 'b-gray');
+        const memPct = c.memory_limit > 0 ? ((c.memory_used / c.memory_limit) * 100).toFixed(1) + '%' : '';
+        const cpuColor = (c.cpu_percent || 0) >= 80 ? '#ef4444' : ((c.cpu_percent || 0) >= 50 ? '#f59e0b' : '#10b981');
+        const spark = sparklineSVG(hist[c.id], 'c', cpuColor);
+        const hasDownWatch = c.labels && (c.labels['kernus.down'] === 'true' || c.labels['kernus.down'] === '1');
+        return `<tr class="c-row" onclick="openDrawer('${esc(c.id)}')">
+          <td>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong>${esc(c.name)}</strong>
+              ${hasDownWatch ? '<span class="badge b-watch">kernus.down</span>' : ''}
+            </div>
+            <div class="muted mono" style="font-size:11px;">${esc((c.id || '').slice(0, 12))}</div>
+          </td>
+          <td><span class="badge ${stCls}"><span class="status-dot"></span>${esc(c.status)}</span></td>
+          <td><span class="badge ${hCls}">${esc(c.health || 'none')}</span></td>
+          <td class="mono">${(c.cpu_percent || 0).toFixed(1)}%${spark}</td>
+          <td class="mono">${fmtBytes(c.memory_used)} <span class="muted">/ ${fmtBytes(c.memory_limit)} ${memPct ? '(' + memPct + ')' : ''}</span></td>
+          <td class="mono">${c.restart_count || 0}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function openDrawer(id) {
+      selectedContainerID = id;
+      updateDrawer(id);
+      document.getElementById('drawerBackdrop').classList.add('open');
+      document.getElementById('inspectorDrawer').classList.add('open');
+    }
+    function closeDrawer() {
+      selectedContainerID = null;
+      document.getElementById('drawerBackdrop').classList.remove('open');
+      document.getElementById('inspectorDrawer').classList.remove('open');
+    }
+    function updateDrawer(id) {
+      const c = (latestState.containers || []).find(x => x.id === id);
+      if (!c) return;
+      const pts = (latestState.history || {})[id] || [];
+      document.getElementById('drName').textContent = c.name;
+      document.getElementById('drId').textContent = c.id;
+      const labelsEntries = Object.entries(c.labels || {}).filter(([k]) => k.startsWith('kernus.'));
+      const labelsHTML = labelsEntries.length
+        ? labelsEntries.map(([k, v]) => `<span class="badge b-watch">${esc(k)}=${esc(v)}</span>`).join(' ')
+        : '<span class="muted">No kernus.* Docker labels set.</span>';
+      document.getElementById('drBody').innerHTML = `
+        <div class="grid grid-2" style="margin-bottom:14px;">
+          <div class="card" style="padding:14px;"><div class="stat-label">CPU Usage</div><div class="stat-value mono" style="font-size:22px;">${(c.cpu_percent || 0).toFixed(1)}%</div><div style="margin-top:8px;">${sparklineSVG(pts, 'c', '#10b981', 180, 38)}</div></div>
+          <div class="card" style="padding:14px;"><div class="stat-label">Memory</div><div class="stat-value mono" style="font-size:22px;">${fmtBytes(c.memory_used)}</div><div style="margin-top:8px;">${sparklineSVG(pts, 'm', '#38bdf8', 180, 38)}</div></div>
+        </div>
+        <div class="card" style="margin-bottom:14px;">
+          <div class="stat-label" style="margin-bottom:10px;">Telemetry</div>
+          <div class="row" style="margin-bottom:6px;"><span class="muted">Status</span><span class="mono">${esc(c.status)}</span></div>
+          <div class="row" style="margin-bottom:6px;"><span class="muted">Health</span><span class="mono">${esc(c.health || 'none')}</span></div>
+          <div class="row" style="margin-bottom:6px;"><span class="muted">Restarts</span><span class="mono">${c.restart_count || 0}</span></div>
+          <div class="row"><span class="muted">Network RX / TX</span><span class="mono">${fmtBytes(c.network_rx_bytes)} / ${fmtBytes(c.network_tx_bytes)}</span></div>
+        </div>
+        <div class="card"><div class="stat-label" style="margin-bottom:10px;">Kernus Docker Labels</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${labelsHTML}</div></div>
+      `;
+    }
+
+    async function loadIncidents() {
+      const res = await fetch('/api/incidents');
+      if (!res.ok) return;
+      const items = await res.json();
+      const cnt = document.getElementById('cntIncidents');
+      cnt.textContent = items.length;
+      cnt.classList.toggle('alert', items.some(i => i.severity === 'critical'));
+
+      const latestWrap = document.getElementById('latestIncidentWrap');
+      if (items.length > 0 && items[0].severity === 'critical') {
+        latestWrap.classList.remove('hidden');
+        document.getElementById('latestIncType').textContent = items[0].event_type;
+        document.getElementById('latestIncTitle').textContent = items[0].summary;
+        document.getElementById('latestIncTime').textContent = new Date(items[0].created_at).toLocaleTimeString();
+      } else {
+        latestWrap.classList.add('hidden');
+      }
+
+      const wrap = document.getElementById('incidentsList');
+      if (!items.length) {
+        wrap.innerHTML = '<div class="card muted" style="text-align:center;padding:34px;">All quiet — no crashes, OOM kills, or threshold breaches recorded yet.</div>';
+        return;
+      }
+      wrap.innerHTML = items.map(inc => {
+        const sevCls = inc.severity === 'critical' ? 'b-red' : (inc.severity === 'info' ? 'b-green' : 'b-amber');
+        const logs = (inc.log_lines && inc.log_lines.length) ? `<pre class="logs">${colorizeLogs(inc.log_lines)}</pre>` : '';
+        const deliveries = (inc.deliveries || []).map(d =>
+          `<span class="badge ${d.status === 'sent' ? 'b-green' : 'b-red'}">${esc(d.notifier_name)} · ${esc(d.status)}</span>`
+        ).join(' ');
+        return `<div class="card">
+          <div class="row">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="badge ${sevCls}">${esc(inc.event_type)}</span>
+              <strong>${esc(inc.container_name)}</strong>
+              <span class="muted mono" style="font-size:12px;">${esc(inc.host_name)}</span>
+              ${inc.exit_code ? `<span class="badge b-gray">exit ${inc.exit_code}</span>` : ''}
+            </div>
+            <span class="muted mono" style="font-size:12px;">${new Date(inc.created_at).toLocaleString()}</span>
+          </div>
+          <p style="margin:8px 0 6px;">${esc(inc.summary)}</p>
+          ${deliveries ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">${deliveries}</div>` : ''}
+          ${logs}
+        </div>`;
+      }).join('');
+    }
+
+    function renderNotifierFields() {
+      const type = document.getElementById('providerSelect').dataset.value || 'resend';
+      const c = document.getElementById('dynamicNotifierFields');
+      const templates = {
+        resend: `
+          <div class="field"><div class="field-label">API Key</div><input class="k-input" id="f_api_key" placeholder="re_..." required /></div>
+          <div class="field"><div class="field-label">From</div><input class="k-input" id="f_from" placeholder="Kernus <alerts@yourdomain.com>" required /></div>
+          <div class="field"><div class="field-label">To (comma-separated)</div><input class="k-input" id="f_to" placeholder="ops@yourdomain.com" required /></div>`,
+        smtp: `
+          <div class="field"><div class="field-label">SMTP Host</div><input class="k-input" id="f_host" placeholder="smtp.gmail.com" required /></div>
+          <div class="field"><div class="field-label">Port</div><input class="k-input" id="f_port" type="number" value="587" /></div>
+          <div class="field"><div class="field-label">Username</div><input class="k-input" id="f_username" /></div>
+          <div class="field"><div class="field-label">Password</div><input class="k-input" id="f_password" type="password" /></div>
+          <div class="field"><div class="field-label">From</div><input class="k-input" id="f_from" required /></div>
+          <div class="field"><div class="field-label">To (comma-separated)</div><input class="k-input" id="f_to" required /></div>
+          <div class="field"><div class="field-label">TLS Mode</div><div class="k-select" id="tlsSelect" data-value="starttls"></div></div>`,
+        whatsapp_cloud: `
+          <div class="field"><div class="field-label">Phone Number ID</div><input class="k-input" id="f_phone_number_id" required /></div>
+          <div class="field"><div class="field-label">Access Token</div><input class="k-input" id="f_access_token" type="password" required /></div>
+          <div class="field"><div class="field-label">Recipients (comma-separated)</div><input class="k-input" id="f_to" placeholder="5511999999999" required /></div>
+          <div class="field"><div class="field-label">Template Name</div><input class="k-input" id="f_template_name" placeholder="kernus_container_alert" /></div>
+          <div class="field"><div class="field-label">Template Language</div><input class="k-input" id="f_template_lang" value="pt_BR" /></div>
+          <div class="k-switch-row" id="f_use_text_mode" data-checked="false" onclick="toggleSwitch(this)"><span>Use plain text mode (24h window only)</span><div class="k-switch-track"><div class="k-switch-thumb"></div></div></div>`,
+        twilio: `
+          <div class="field"><div class="field-label">Account SID</div><input class="k-input" id="f_account_sid" required /></div>
+          <div class="field"><div class="field-label">Auth Token</div><input class="k-input" id="f_auth_token" type="password" required /></div>
+          <div class="field"><div class="field-label">From</div><input class="k-input" id="f_from" placeholder="whatsapp:+14155238886" required /></div>
+          <div class="field"><div class="field-label">To (comma-separated)</div><input class="k-input" id="f_to" placeholder="whatsapp:+5511999999999" required /></div>
+          <div class="field"><div class="field-label">Content SID (optional)</div><input class="k-input" id="f_content_sid" /></div>`,
+        telegram: `
+          <div class="field"><div class="field-label">Bot Token</div><input class="k-input" id="f_bot_token" type="password" required /></div>
+          <div class="field"><div class="field-label">Chat ID</div><input class="k-input" id="f_chat_id" required /></div>`,
+        discord: `<div class="field"><div class="field-label">Webhook URL</div><input class="k-input" id="f_webhook_url" required /></div>`,
+        slack: `<div class="field"><div class="field-label">Webhook URL</div><input class="k-input" id="f_webhook_url" required /></div>`,
+        webhook: `
+          <div class="field"><div class="field-label">Target URL</div><input class="k-input" id="f_url" required /></div>
+          <div class="field"><div class="field-label">HMAC Secret (optional)</div><input class="k-input" id="f_secret" type="password" /></div>`
+      };
+      c.innerHTML = templates[type] || '';
+      if (type === 'smtp') {
+        initCustomSelect('tlsSelect', [
+          { value: 'starttls', label: 'STARTTLS', tag: 'Port 587' },
+          { value: 'tls', label: 'Implicit TLS', tag: 'Port 465' },
+          { value: 'none', label: 'None', tag: 'Internal relay' }
+        ], 'starttls');
+      }
+    }
+
+    document.getElementById('notifierForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const val = id => document.getElementById(id) ? document.getElementById(id).value.trim() : '';
+      const toList = val('f_to') ? val('f_to').split(',').map(s => s.trim()).filter(Boolean) : [];
+      const payload = {
+        name: document.getElementById('nName').value.trim(),
+        type: document.getElementById('providerSelect').dataset.value,
+        enabled: isSwitchOn('swNotifEnabled'),
+        api_key: val('f_api_key'),
+        from: val('f_from'),
+        to: toList,
+        host: val('f_host'),
+        port: parseInt(val('f_port') || '0', 10),
+        username: val('f_username'),
+        password: val('f_password'),
+        tls_mode: document.getElementById('tlsSelect') ? document.getElementById('tlsSelect').dataset.value : '',
+        phone_number_id: val('f_phone_number_id'),
+        access_token: val('f_access_token'),
+        template_name: val('f_template_name'),
+        template_lang: val('f_template_lang'),
+        use_text_mode: isSwitchOn('f_use_text_mode'),
+        account_sid: val('f_account_sid'),
+        auth_token: val('f_auth_token'),
+        content_sid: val('f_content_sid'),
+        bot_token: val('f_bot_token'),
+        chat_id: val('f_chat_id'),
+        webhook_url: val('f_webhook_url'),
+        url: val('f_url'),
+        secret: val('f_secret')
+      };
+      const res = await fetch('/api/notifiers', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (!res.ok) { toast('Error: ' + (data.error || 'failed')); return; }
+      toast('Channel saved & encrypted');
+      document.getElementById('notifierForm').reset();
+      renderNotifierFields();
+      loadNotifiers();
+    });
+
+    async function loadNotifiers() {
+      const res = await fetch('/api/notifiers');
+      if (!res.ok) return;
+      const items = await res.json();
+      document.getElementById('cntNotifiers').textContent = items.length;
+      const wrap = document.getElementById('notifiersList');
+      if (!items.length) {
+        wrap.innerHTML = '<div class="muted" style="padding:18px 0;">No channels configured yet. Add Resend, SMTP, WhatsApp, or Twilio on the left.</div>';
+        return;
+      }
+      wrap.innerHTML = items.map(n => `
+        <div class="card" style="background:var(--bg-2);padding:12px 14px;">
+          <div class="row">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <strong>${esc(n.name)}</strong>
+              <span class="badge b-gray">${esc(n.type)}</span>
+              ${n.managed === 'yaml' ? '<span class="badge b-amber">YAML</span>' : ''}
+            </div>
+            <div class="row">
+              <button class="btn btn-secondary btn-sm" onclick="testNotifier('${esc(n.name)}', event)">Test</button>
+              ${n.managed !== 'yaml' ? `<button class="btn btn-danger btn-sm" onclick="deleteNotifier('${esc(n.id)}')">Delete</button>` : ''}
+            </div>
+          </div>
+        </div>`).join('');
+    }
+
+    async function deleteNotifier(id) {
+      await fetch('/api/notifiers/' + encodeURIComponent(id), { method: 'DELETE' });
+      toast('Channel removed');
+      loadNotifiers();
+    }
+
+    async function testNotifier(name, ev) {
+      fireDistortionWave(ev);
+      const beam = document.getElementById('testBeam');
+      const area = document.getElementById('testReceiptArea');
+      beam.dataset.active = 'true';
+      if (headerBot) { headerBot.setState('working'); headerBot.hop(); }
+      try {
+        const res = await fetch('/api/notifiers/test', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ channel_name: name || '' })
+        });
+        const data = await res.json();
+        const results = data.results || [];
+        if (!results.length) {
+          area.innerHTML = '<div class="receipt muted">No enabled notification channel matched.</div>';
+          return;
+        }
+        area.innerHTML = `<div class="receipt">
+          <div class="stat-label" style="margin-bottom:8px;">Delivery Receipt</div>
+          ${results.map(r => `
+            <div class="row" style="margin-bottom:4px;">
+              <span class="mono">${esc(r.NotifierName)} (${esc(r.NotifierType)})</span>
+              <span class="badge ${r.Status === 'sent' ? 'b-green' : 'b-red'}">${esc(r.Status)}</span>
+            </div>
+            ${r.Error ? `<div class="mono log-err" style="font-size:11px;margin-bottom:6px;">${esc(r.Error)}</div>` : ''}
+          `).join('')}
+        </div>`;
+      } finally {
+        beam.dataset.active = 'false';
+      }
+    }
+    function testAllNotifiers(ev) { testNotifier('', ev); }
+
+    async function loadRules() {
+      const res = await fetch('/api/rules');
+      if (!res.ok) return;
+      const r = await res.json();
+      const toSec = ns => Math.round((ns || 0) / 1e9);
+      setSwitch('rCrash', !!r.on_crash);
+      setSwitch('rOOM', !!r.on_oom);
+      setSwitch('rUnhealthy', !!r.on_unhealthy);
+      setSwitch('rRecovery', !!r.notify_recovery);
+      document.getElementById('rCooldown').value = toSec(r.cooldown) || 900;
+      setSwitch('rCPUEn', !!(r.cpu_percent && r.cpu_percent.enabled));
+      document.getElementById('rCPUThr').value = (r.cpu_percent && r.cpu_percent.threshold) || 85;
+      document.getElementById('rCPUFor').value = toSec(r.cpu_percent && r.cpu_percent.for) || 120;
+      setSwitch('rMemEn', !!(r.memory_percent && r.memory_percent.enabled));
+      document.getElementById('rMemThr').value = (r.memory_percent && r.memory_percent.threshold) || 90;
+      document.getElementById('rMemFor').value = toSec(r.memory_percent && r.memory_percent.for) || 120;
+      setSwitch('rRestartEn', !!(r.on_restart_loop && r.on_restart_loop.enabled));
+      document.getElementById('rRestartThr').value = (r.on_restart_loop && r.on_restart_loop.threshold) || 3;
+      document.getElementById('rRestartWin').value = toSec(r.on_restart_loop && r.on_restart_loop.window) || 600;
+      setSwitch('rHostDiskEn', !!(r.host_disk_percent && r.host_disk_percent.enabled));
+      document.getElementById('rHostDiskThr').value = (r.host_disk_percent && r.host_disk_percent.threshold) || 85;
+      document.getElementById('rHostDiskFor').value = toSec(r.host_disk_percent && r.host_disk_percent.for) || 60;
+    }
+
+    document.getElementById('rulesForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = {
+        on_crash: isSwitchOn('rCrash'),
+        on_oom: isSwitchOn('rOOM'),
+        on_unhealthy: isSwitchOn('rUnhealthy'),
+        notify_recovery: isSwitchOn('rRecovery'),
+        cooldown_seconds: parseInt(document.getElementById('rCooldown').value, 10),
+        cpu_enabled: isSwitchOn('rCPUEn'),
+        cpu_threshold: parseFloat(document.getElementById('rCPUThr').value),
+        cpu_for_seconds: parseInt(document.getElementById('rCPUFor').value, 10),
+        mem_enabled: isSwitchOn('rMemEn'),
+        mem_threshold: parseFloat(document.getElementById('rMemThr').value),
+        mem_for_seconds: parseInt(document.getElementById('rMemFor').value, 10),
+        restart_enabled: isSwitchOn('rRestartEn'),
+        restart_threshold: parseInt(document.getElementById('rRestartThr').value, 10),
+        restart_window_seconds: parseInt(document.getElementById('rRestartWin').value, 10),
+        host_disk_enabled: isSwitchOn('rHostDiskEn'),
+        host_disk_threshold: parseFloat(document.getElementById('rHostDiskThr').value),
+        host_disk_for_seconds: parseInt(document.getElementById('rHostDiskFor').value, 10)
+      };
+      const res = await fetch('/api/rules', { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+      if (headerBot) headerBot.hop();
+      toast(res.ok ? 'Alert rules saved' : 'Failed to save rules');
+    });
+
+    /* =====================================================================
+       One-Take Cinema Tour: Camera Zoom + Ghost Cursor + Draggable docker-compose.yml
+       Live Typing + iOS Notification Stack (WhatsApp, Discord, Gmail, Slack, Telegram)
+       ===================================================================== */
+    let cinemaRunning = false;
+    let cinemaToken = 0;
+
+    function sleep(ms, token) {
+      return new Promise((resolve, reject) => {
+        setTimeout(() => {
+          if (token !== cinemaToken || !cinemaRunning) reject(new Error('cancelled'));
+          else resolve();
+        }, ms);
+      });
+    }
+
+    function setCamera(originX, originY, scale) {
+      const app = document.getElementById('appView');
+      app.style.transformOrigin = `${originX} ${originY}`;
+      app.style.transform = scale === 1 ? 'scale(1)' : `scale(${scale})`;
+    }
+
+    function moveGhostCursor(x, y) {
+      const c = document.getElementById('ghostCursor');
+      c.classList.add('visible');
+      c.style.transform = `translate(${x}px, ${y}px)`;
+      pointer.x = x;
+      pointer.y = y;
+    }
+
+    async function clickGhostCursor(token) {
+      const c = document.getElementById('ghostCursor');
+      const r = document.getElementById('cursorRipple');
+      c.classList.add('pressing');
+      r.classList.remove('pop');
+      void r.offsetWidth;
+      r.classList.add('pop');
+      await sleep(170, token);
+      c.classList.remove('pressing');
+    }
+
+    function moveBotBubble(left, top, tag, title, text) {
+      const actor = document.getElementById('tourActor');
+      actor.classList.add('open');
+      actor.style.left = left;
+      actor.style.top = top;
+      if (tourBot) { tourBot.setState('working'); tourBot.hop(); }
+      const bubble = document.getElementById('tourBubble');
+      bubble.style.animation = 'none';
+      void bubble.offsetWidth;
+      bubble.style.animation = '';
+      bubble.innerHTML = `
+        <div class="tour-step-tag">${tag}</div>
+        <h3 class="tour-title">${title}</h3>
+        <p class="tour-text">${text}</p>
+      `;
+    }
+
+    function pushIOSNotif(app, appLabel, iconText, title, body) {
+      const stack = document.getElementById('iosStack');
+      const el = document.createElement('div');
+      el.className = `ios-notif app-${app}`;
+      el.innerHTML = `
+        <div class="ios-icon ${app}">${iconText}</div>
+        <div class="ios-content">
+          <div class="ios-top">
+            <span class="ios-app-name">${esc(appLabel)}</span>
+            <span class="ios-time">now</span>
+          </div>
+          <div class="ios-title">${esc(title)}</div>
+          <div class="ios-body">${esc(body)}</div>
+        </div>
+      `;
+      stack.prepend(el);
+      while (stack.children.length > 4) stack.lastElementChild.remove();
+    }
+
+    function clearIOSNotifs() {
+      document.getElementById('iosStack').innerHTML = '';
+    }
+
+    async function typeComposeLine(prefixHTML, textToType, token) {
+      const body = document.getElementById('composeBody');
+      const base = body.dataset.base || '';
+      for (let i = 0; i <= textToType.length; i++) {
+        const typed = textToType.slice(0, i);
+        body.innerHTML = base + `<span class="code-line selected">${prefixHTML}<span class="syn-s">${esc(typed)}</span><span class="code-caret"></span></span>`;
+        await sleep(34, token);
+      }
+      body.dataset.base = base + `<span class="code-line">${prefixHTML}<span class="syn-s">${esc(textToType)}</span></span>`;
+      body.innerHTML = body.dataset.base;
+    }
+
+    async function startInteractiveTour(ev) {
+      if (cinemaRunning) return;
+      if (ev) fireDistortionWave(ev);
+      cinemaRunning = true;
+      cinemaToken++;
+      const token = cinemaToken;
+
+      document.body.classList.add('cinema-mode');
+      document.getElementById('cinemaExitBtn').classList.add('open');
+      clearIOSNotifs();
+
+      const botName = BOTS[selectedBotKey].name;
+      const tabRect = (name) => {
+        const el = document.querySelector(`.tab-btn[data-tab="${name}"]`);
+        if (!el) return { x: window.innerWidth / 2, y: 30 };
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      };
+
+      try {
+        // SCENE 1: Zoom in on Live Containers Fleet
+        switchTab('dashboard');
+        setCamera('25%', '22%', 1.07);
+        moveBotBubble('5%', '62%', 'SCENE 1 · LIVE FLEET',
+          `Meet ${botName} — your zero-bloat Docker sentinel`,
+          `No blur, no guesswork: every container streams live CPU sparklines, memory, and health over SSE. Watch as the cursor inspects your fleet.`);
+        moveGhostCursor(window.innerWidth * 0.32, window.innerHeight * 0.48);
+        await sleep(3200, token);
+
+        // SCENE 2: Ghost Cursor clicks Incidents tab + Camera pans to Incidents
+        const incPos = tabRect('incidents');
+        moveGhostCursor(incPos.x, incPos.y);
+        await sleep(850, token);
+        await clickGhostCursor(token);
+        switchTab('incidents');
+        setCamera('40%', '35%', 1.06);
+        moveBotBubble('6%', '64%', 'SCENE 2 · CRASH & OOM FREEZE',
+          `100 lines of crash logs frozen before removal`,
+          `Hooked directly into Docker die & oom events. Even when a container disappears with --rm, Kernus captures exit code 137 + logs right here.`);
+        await sleep(3600, token);
+
+        // SCENE 3: Ghost Cursor clicks Notifiers tab + iOS Notifications cascade in native app palettes
+        const notPos = tabRect('notifiers');
+        moveGhostCursor(notPos.x, notPos.y);
+        await sleep(850, token);
+        await clickGhostCursor(token);
+        switchTab('notifiers');
+        setCamera('70%', '30%', 1.06);
+        moveBotBubble('4%', '64%', 'SCENE 3 · MULTI-CHANNEL ALERTS',
+          `Instant alerts in every app you already use`,
+          `Zero paid backend. Alerts arrive with exit reasons & log tails on WhatsApp, Discord, Gmail/Resend, Slack, and Telegram:`);
+
+        await sleep(500, token);
+        pushIOSNotif('whatsapp', 'WhatsApp', 'W', '🚨 Kernus · payments-api', 'OOM Killed (exit 137) on prod-vps-01 · fatal: out of memory');
+        await sleep(950, token);
+        pushIOSNotif('discord', 'Discord', 'D', '[CRITICAL] worker-queue — crash', 'Exited abnormally (code 1) · 100 log lines attached');
+        await sleep(950, token);
+        pushIOSNotif('gmail', 'Gmail · Resend', 'M', '[Kernus] Host Disk at 91% (prod-vps-01)', 'Threshold 85% exceeded for 2m · clean up Docker build cache');
+        await sleep(950, token);
+        pushIOSNotif('slack', 'Slack', '#', 'Kernus · #ops-alerts', 'postgres-primary recovered — healthy again');
+        await sleep(950, token);
+        pushIOSNotif('telegram', 'Telegram', '✈', 'Kernus Bot · api-gateway', 'Restart loop: 4 restarts in 10m');
+        await sleep(2200, token);
+
+        // SCENE 4: Ghost Cursor clicks Rules & YAML + Draggable docker-compose.yml spawns & live-types labels!
+        clearIOSNotifs();
+        const rulPos = tabRect('rules');
+        moveGhostCursor(rulPos.x, rulPos.y);
+        await sleep(850, token);
+        await clickGhostCursor(token);
+        switchTab('rules');
+        setCamera('50%', '40%', 1.04);
+
+        const compose = document.getElementById('composeStage');
+        const body = document.getElementById('composeBody');
+        compose.style.left = '8%';
+        compose.style.top = '18%';
+        body.dataset.base =
+`<span class="code-line"><span class="syn-k">services</span>:</span><span class="code-line">  <span class="syn-k">postgres</span>:</span><span class="code-line">    <span class="syn-k">image</span>: <span class="syn-s">postgres:16</span></span><span class="code-line">    <span class="syn-k">labels</span>:</span>`;
+        body.innerHTML = body.dataset.base;
+        compose.classList.add('open');
+
+        moveBotBubble('5%', '68%', 'SCENE 4 · DOCKER LABELS LIVE DEMO',
+          `Zero config friction — just add Docker labels`,
+          `Watch ${botName} drag your docker-compose.yml and type labels live. Each label immediately configures how Kernus alerts you!`);
+        await sleep(900, token);
+
+        // Ghost cursor moves to titlebar and DRAGS the docker-compose window to center-left!
+        const barRect = document.getElementById('composeBar').getBoundingClientRect();
+        moveGhostCursor(barRect.left + 160, barRect.top + 16);
+        await sleep(850, token);
+        document.getElementById('ghostCursor').classList.add('pressing');
+        compose.style.left = '14%';
+        compose.style.top = '24%';
+        moveGhostCursor(window.innerWidth * 0.14 + 160, window.innerHeight * 0.24 + 16);
+        await sleep(950, token);
+        document.getElementById('ghostCursor').classList.remove('pressing');
+
+        // Cursor clicks inside editor and starts live-typing labels with instant iOS alert demos
+        moveGhostCursor(window.innerWidth * 0.14 + 140, window.innerHeight * 0.24 + 125);
+        await sleep(600, token);
+        await clickGhostCursor(token);
+
+        await typeComposeLine('      - ', '"kernus.down=true"', token);
+        pushIOSNotif('whatsapp', 'WhatsApp · kernus.down=true', 'W', '🚨 postgres is DOWN (exit 0)', 'Alerts even on clean_stop or accidental docker stop!');
+        await sleep(1100, token);
+
+        await typeComposeLine('      - ', '"kernus.down.grace=30s"', token);
+        pushIOSNotif('telegram', 'Telegram · kernus.down.grace', '✈', 'Grace window armed (30s)', 'Ignores fast 5-second redeploys — only pages on real downtime.');
+        await sleep(1100, token);
+
+        await typeComposeLine('      - ', '"kernus.cpu.threshold=95"', token);
+        pushIOSNotif('discord', 'Discord · kernus.cpu.threshold', 'D', 'Custom CPU limit: 95%', 'Overrides global 85% rule just for this heavy database service.');
+        await sleep(1100, token);
+
+        await typeComposeLine('      - ', '"kernus.ignore=true"', token);
+        pushIOSNotif('slack', 'Slack · kernus.ignore', '#', 'Sidecar silenced', 'Excludes noisy one-off jobs or temporary sidecars cleanly.');
+        await sleep(2400, token);
+
+        // Finale: Zoom back out smoothly and return control
+        endTour(null);
+        toast(`${botName} is ready — click any container or configure your first notifier!`);
+      } catch {
+        // Cancelled cleanly via ESC or exit button
+      }
+    }
+
+    function endTour(ev) {
+      cinemaRunning = false;
+      cinemaToken++;
+      if (ev) fireDistortionWave(ev);
+      localStorage.setItem('kernus_tour_done', '1');
+      document.body.classList.remove('cinema-mode');
+      document.getElementById('cinemaExitBtn').classList.remove('open');
+      document.getElementById('ghostCursor').classList.remove('visible', 'pressing');
+      document.getElementById('tourActor').classList.remove('open');
+      document.getElementById('composeStage').classList.remove('open');
+      clearIOSNotifs();
+      setCamera('50%', '50%', 1);
+      switchTab('dashboard');
+    }
+
+    boot();
+  </script>
+</body>
+</html>

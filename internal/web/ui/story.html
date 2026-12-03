@@ -1,0 +1,1614 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kernus — 16:9 Launch Film</title>
+  <meta name="theme-color" content="#030305" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    @property --beam-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+    @property --metal-angle { syntax: "<angle>"; initial-value: 115deg; inherits: false; }
+
+    :root {
+      --bg: #050507;
+      --border: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(255, 255, 255, 0.19);
+      --ink: #f4f4f0;
+      --muted: #9494a4;
+      --green: #10b981;
+      --red: #ef4444;
+      --cyan: #38bdf8;
+      --ease-expo: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-cam: cubic-bezier(0.65, 0, 0.35, 1);
+      --ease-bouncy: cubic-bezier(0.34, 1.56, 0.64, 1);
+      --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      height: 100%; margin: 0; overflow: hidden;
+      background: #020204; color: var(--ink); font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    }
+    body.cinema-locked .cinema-shell, body.cinema-locked .cinema-shell * { cursor: none !important; }
+
+    /* =====================================================================
+       EXTERNAL DIRECTOR BAR (Completely OUTSIDE the 16:9 recordable frame!)
+       ===================================================================== */
+    .director-bar {
+      width: min(95vw, calc(84vh * 16 / 9), 1140px);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 0 4px; flex-wrap: wrap;
+    }
+    .dir-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .hud-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(15, 15, 22, 0.9); border: 1px solid var(--border-strong);
+      color: var(--ink); padding: 6px 12px; border-radius: 999px;
+      font-family: var(--font-mono); font-size: 11px; text-decoration: none;
+      cursor: pointer; transition: transform 0.16s var(--ease-expo), border-color 0.16s ease;
+    }
+    .hud-pill:hover { transform: translateY(-1px); border-color: rgba(255,255,255,0.35); }
+    .hud-pill.rec-live {
+      border-color: rgba(239, 68, 68, 0.78);
+      background: rgba(127, 29, 29, 0.55);
+      color: #fecaca;
+    }
+    .rec-dot {
+      width: 8px; height: 8px; border-radius: 99px; background: #ef4444; display: inline-block;
+      animation: rec-blink 1s ease-in-out infinite;
+    }
+    @keyframes rec-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+    .bot-sw {
+      border: 1px solid var(--border); background: rgba(18,18,26,0.9); color: var(--muted);
+      border-radius: 999px; padding: 5px 11px; font-size: 11.5px; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; transition: all 0.16s ease;
+    }
+    .bot-sw.active { border-color: var(--ink); color: var(--ink); background: #222230; }
+    .sw-dot { width: 8px; height: 8px; border-radius: 99px; display: inline-block; }
+
+    .metal-text {
+      background: linear-gradient(var(--metal-angle), #71717a, #e4e4e7 24%, #ffffff 38%, #a1a1aa 56%, #f4f4f5 76%, #52525b);
+      background-size: 200% 200%;
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      animation: metal-flow 5.5s ease-in-out infinite;
+    }
+    @keyframes metal-flow {
+      0%, 100% { --metal-angle: 110deg; background-position: 0% 50%; }
+      50% { --metal-angle: 155deg; background-position: 100% 50%; }
+    }
+    .metal-btn-wrap {
+      display: inline-flex; padding: 1.5px; border-radius: 999px;
+      background: conic-gradient(from var(--beam-angle), #3f3f46, #f4f4f5 65deg, #71717a 140deg, #ffffff 215deg, #52525b 290deg, #3f3f46);
+      animation: beam-spin 5s linear infinite;
+      transition: transform 0.2s var(--ease-expo);
+    }
+    .metal-btn-wrap:hover { transform: translateY(-1px) scale(1.02); }
+    .metal-btn {
+      display: inline-flex; align-items: center; gap: 7px; border: none; border-radius: 999px;
+      padding: 7px 16px; background: linear-gradient(180deg, #24242d 0%, #121218 100%);
+      color: var(--ink); font-family: var(--font-sans); font-weight: 600; font-size: 12.5px;
+      cursor: pointer; text-decoration: none; box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
+    }
+    @keyframes beam-spin { from { --beam-angle: 0deg; } to { --beam-angle: 360deg; } }
+
+    /* =====================================================================
+       PURE 16:9 RECORDABLE CINEMA FRAME (Zero UI chrome inside!)
+       ===================================================================== */
+    .cinema-shell {
+      position: relative;
+      width: min(95vw, calc(84vh * 16 / 9), 1140px);
+      aspect-ratio: 16 / 9;
+      background: #06060a;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 36px 110px rgba(0, 0, 0, 0.9);
+    }
+    #bgShaderCanvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+    #warpOverlay {
+      position: absolute; inset: 0; z-index: 48; pointer-events: none; opacity: 0;
+      background: repeating-linear-gradient(90deg, transparent 0 42px, rgba(56,189,248,0.14) 42px 44px);
+      transition: opacity 0.2s ease;
+    }
+    #warpOverlay.go { opacity: 1; animation: warp-rush 0.45s linear infinite; }
+    @keyframes warp-rush { from { background-position: 0 0; } to { background-position: -320px 0; } }
+
+    #cameraRig {
+      position: absolute; inset: 0; z-index: 10;
+      transition: transform 0.88s var(--ease-cam), transform-origin 0.88s var(--ease-cam), filter 0.3s ease;
+      will-change: transform;
+    }
+    #cameraRig.whip { filter: blur(4.5px) saturate(1.25); }
+
+    @keyframes cam-shake {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-6px, 4px); }
+      45% { transform: translate(6px, -4px); }
+      70% { transform: translate(-4px, -2px); }
+      85% { transform: translate(3px, 2px); }
+    }
+    @keyframes cam-tremor {
+      0%, 100% { transform: translate(0, 0); }
+      25% { transform: translate(-3px, 2px); }
+      55% { transform: translate(3px, -2px); }
+      80% { transform: translate(-2px, 1px); }
+    }
+    .shake  { animation: cam-shake 0.34s ease; }
+    .tremor { animation: cam-tremor 0.26s ease; }
+
+    /* =====================================================================
+       KINETIC WRITING STORYTELLER (Zero layout shift! Fixed 2-line punchy beats!)
+       ===================================================================== */
+    #kineticLayer {
+      position: absolute; inset: 0; z-index: 55; pointer-events: none;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 0 8%; text-align: center;
+      opacity: 0; transition: opacity 0.3s ease;
+    }
+    #kineticLayer.open { opacity: 1; }
+    .kin-sub {
+      font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase;
+      color: #38bdf8; height: 22px; margin-bottom: 10px;
+    }
+    .kin-slot {
+      font-weight: 700; font-size: clamp(32px, 4.8vw, 56px); letter-spacing: -0.04em; line-height: 1.14;
+      height: 1.24em; white-space: nowrap; color: #f4f4f0;
+      opacity: 0; transform: translateY(10px); filter: blur(6px);
+      transition: opacity 0.38s var(--ease-expo), transform 0.44s var(--ease-expo), filter 0.38s ease;
+    }
+    .kin-slot.in { opacity: 1; transform: translateY(0); filter: blur(0); }
+    .kin-caret {
+      display: inline-block; width: 4px; height: 0.85em; background: #38bdf8;
+      vertical-align: -0.08em; margin-left: 5px; border-radius: 2px;
+      animation: blink 0.65s steps(2) infinite;
+    }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+    /* Highlighted CLI/TUI Callout Pill (appears ONLY during Act 9 Terminal pause!) */
+    #tuiCallout {
+      position: absolute; left: 50%; bottom: 24px; transform: translate(-50%, 14px);
+      z-index: 48; display: flex; align-items: center; gap: 10px;
+      background: rgba(12, 16, 24, 0.94); border: 1px solid rgba(56, 189, 248, 0.6);
+      border-radius: 999px; padding: 8px 18px;
+      font-family: var(--font-mono); font-size: 12px; color: #f4f4f0;
+      box-shadow: 0 0 32px rgba(56, 189, 248, 0.25), 0 14px 36px rgba(0,0,0,0.7);
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.35s ease, transform 0.42s var(--ease-bouncy);
+    }
+    #tuiCallout.open { opacity: 1; transform: translate(-50%, 0); }
+
+    /* Bot Actor */
+    #botActor {
+      position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
+      z-index: 35; transition: left 0.85s var(--ease-cam), top 0.85s var(--ease-cam), transform 0.85s var(--ease-cam), opacity 0.35s ease;
+    }
+    .bot-float { animation: float-idle 3.1s ease-in-out infinite; }
+    @keyframes float-idle { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-7px); } }
+
+    /* Stage Windows */
+    .stage-win {
+      position: absolute; z-index: 22;
+      background: rgba(11, 11, 17, 0.97); border: 1px solid var(--border-strong);
+      border-radius: 13px; overflow: hidden; box-shadow: 0 26px 68px rgba(0,0,0,0.78);
+      opacity: 0; transform: scale(0.92) translateY(16px); pointer-events: none;
+      transition: left 0.85s var(--ease-cam), top 0.85s var(--ease-cam), transform 0.5s var(--ease-expo), opacity 0.34s ease;
+    }
+    .stage-win.open { opacity: 1; transform: scale(1) translateY(0); }
+    #goBugWin.open { transform: translateX(-50%) scale(1); }
+    #composeWin.open { transform: translateX(-50%) scale(1); }
+    .win-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 13px; background: #161621; border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+    }
+    .mac-dots { display: flex; gap: 5px; }
+    .mac-dots span { width: 9px; height: 9px; border-radius: 99px; display: inline-block; }
+    .code-body {
+      padding: 12px 14px; font-family: var(--font-mono); font-size: 11.8px; line-height: 1.58;
+      color: #d4d4d8; white-space: pre-wrap; word-break: break-word;
+    }
+    .cl { display: block; padding: 1px 7px; border-radius: 4px; margin-bottom: 1px; }
+    .cl.sel { background: rgba(56, 189, 248, 0.22); box-shadow: inset 2px 0 0 #38bdf8; }
+    .cl.err { background: rgba(239, 68, 68, 0.18); box-shadow: inset 2px 0 0 #ef4444; color: #fca5a5; }
+    .cl.fix { background: rgba(16, 185, 129, 0.16); box-shadow: inset 2px 0 0 #10b981; color: #6ee7b7; }
+    .sk { color: #7dd3fc; } .ss { color: #34d399; } .sf { color: #fbbf24; } .sc { color: #71717a; }
+
+    /* Vibrant Frosted-Glass iOS/macOS Notifications */
+    #iosStageStack {
+      position: absolute; left: 54%; top: 20%; width: 344px; z-index: 46;
+      display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+      transition: left 0.75s var(--ease-cam), top 0.75s var(--ease-cam);
+    }
+    .ios-notif {
+      display: flex; align-items: center; gap: 11px; padding: 11px 14px;
+      border-radius: 20px;
+      backdrop-filter: blur(24px) saturate(1.9);
+      -webkit-backdrop-filter: blur(24px) saturate(1.9);
+      border: 1px solid rgba(255,255,255,0.52);
+      box-shadow: 0 14px 36px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.65);
+      transform: translateY(14px) scale(0.92); opacity: 0;
+      animation: ios-pop 0.45s var(--ease-bouncy) forwards;
+    }
+    @keyframes ios-pop { to { transform: translateY(0) scale(1); opacity: 1; } }
+    .ios-notif.app-whatsapp { background: linear-gradient(135deg, rgba(220, 247, 236, 0.91), rgba(192, 236, 224, 0.87)); }
+    .ios-notif.app-slack    { background: linear-gradient(135deg, rgba(138, 192, 248, 0.93), rgba(114, 174, 244, 0.89)); }
+    .ios-notif.app-telegram { background: linear-gradient(135deg, rgba(206, 238, 255, 0.91), rgba(178, 224, 252, 0.87)); }
+    .ios-icon {
+      width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; box-shadow: 0 3px 10px rgba(0,0,0,0.16);
+    }
+    .ios-icon.whatsapp { background: linear-gradient(180deg, #3be078, #1fb854); }
+    .ios-icon.slack    { background: #ffffff; }
+    .ios-icon.telegram { background: linear-gradient(180deg, #34b7f1, #1d96d2); }
+    .ios-top { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; margin-bottom: 1px; }
+    .ios-app-name { font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: rgba(15, 23, 42, 0.72); }
+    .ios-time { font-size: 10.5px; color: rgba(15, 23, 42, 0.56); }
+    .ios-title { font-weight: 700; font-size: 12.5px; color: #09090b; line-height: 1.25; }
+    .ios-body { font-size: 11.5px; color: rgba(15, 23, 42, 0.84); line-height: 1.32; margin-top: 1px; }
+
+    /* ACT 1: Full-Height Authentic iPhone Chassis (Notification snaps INSIDE the screen!) */
+    #iphoneMockup {
+      position: absolute; left: 56%; top: 50%; transform: translate(-50%, -44%) scale(0.92);
+      width: 248px; height: 468px; z-index: 22;
+      background: linear-gradient(160deg, #1b1b24, #09090e);
+      border: 3px solid rgba(255,255,255,0.22); border-radius: 40px;
+      padding: 12px 11px; overflow: hidden;
+      display: flex; flex-direction: column;
+      box-shadow: 0 32px 80px rgba(0,0,0,0.85), inset 0 0 0 2px #000;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.45s ease, transform 0.55s var(--ease-expo), border-color 0.35s ease, box-shadow 0.35s ease;
+    }
+    #iphoneMockup.open { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    #iphoneMockup.alert-glow {
+      border-color: rgba(239, 68, 68, 0.7);
+      box-shadow: 0 0 65px rgba(239,68,68,0.42), 0 32px 80px rgba(0,0,0,0.88), inset 0 0 0 2px #000;
+    }
+    .iphone-island { width: 76px; height: 18px; border-radius: 99px; background: #000; margin: 2px auto 16px; flex-shrink: 0; }
+    .iphone-clock { text-align: center; font-size: 46px; font-weight: 700; letter-spacing: -0.04em; line-height: 1; color: rgba(255,255,255,0.92); }
+    .iphone-date { text-align: center; font-size: 11px; color: rgba(255,255,255,0.52); margin-top: 4px; margin-bottom: 14px; }
+    .iphone-mode {
+      align-self: center; padding: 3px 9px; border-radius: 99px;
+      background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.38);
+      font-family: var(--font-mono); font-size: 9px; color: #6ee7b7; margin-bottom: 12px;
+    }
+    .iphone-feed { flex: 1; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+    .grace-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 6px 8px; border-radius: 9px; background: rgba(255,255,255,0.05);
+      font-family: var(--font-mono); font-size: 9.5px; color: var(--muted);
+    }
+    .iphone-notif-slot .ios-notif {
+      padding: 9px 10px; border-radius: 16px; gap: 8px;
+    }
+    .iphone-notif-slot .ios-icon { width: 28px; height: 28px; border-radius: 7px; }
+    .iphone-notif-slot .ios-title { font-size: 11px; }
+    .iphone-notif-slot .ios-body { font-size: 10px; }
+    .iphone-homebar { width: 90px; height: 4px; border-radius: 99px; background: rgba(255,255,255,0.35); margin: 10px auto 2px; flex-shrink: 0; }
+
+    /* ACT 2: Crystal-Clear 3-Node Log Capture (Docker Logo -> Kernus Orb -> SQLite 100 Lines) */
+    #captureStage {
+      position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%) scale(0.95);
+      width: 900px; height: 320px; z-index: 22;
+      opacity: 0; pointer-events: none; transition: opacity 0.4s ease, transform 0.55s var(--ease-expo);
+    }
+    #captureStage.open { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+    /* ACT 3: Before vs After (Visual Icons & Emotions — readable in 0.3s!) */
+    #beforeAfterStage {
+      position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%) scale(0.94);
+      width: 720px; display: grid; grid-template-columns: 1fr 1fr; gap: 22px; z-index: 22;
+      opacity: 0; pointer-events: none; transition: opacity 0.35s ease, transform 0.5s var(--ease-expo);
+    }
+    #beforeAfterStage.open { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    .ba-card {
+      background: rgba(12,12,18,0.96); border-radius: 18px; padding: 24px 22px;
+      border: 1px solid var(--border-strong); box-shadow: 0 22px 54px rgba(0,0,0,0.7);
+      text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px;
+    }
+    .ba-card.before { border-color: rgba(239,68,68,0.45); background: linear-gradient(180deg, rgba(40,12,16,0.92), rgba(12,12,18,0.96)); }
+    .ba-card.after  { border-color: rgba(16,185,129,0.55); background: linear-gradient(180deg, rgba(10,36,28,0.92), rgba(12,12,18,0.96)); }
+    .ba-icon {
+      width: 64px; height: 64px; border-radius: 18px; display: flex; align-items: center; justify-content: center;
+      font-size: 32px;
+    }
+    .ba-card.before .ba-icon { background: rgba(239,68,68,0.16); border: 1px solid rgba(239,68,68,0.42); }
+    .ba-card.after  .ba-icon { background: rgba(16,185,129,0.16); border: 1px solid rgba(16,185,129,0.45); }
+    .ba-chips { display: flex; gap: 7px; flex-wrap: wrap; justify-content: center; margin-top: 2px; }
+    .ba-chip { font-family: var(--font-mono); font-size: 10.5px; padding: 4px 9px; border-radius: 99px; }
+    .ba-card.before .ba-chip { background: rgba(239,68,68,0.14); color: #fca5a5; border: 1px solid rgba(239,68,68,0.3); }
+    .ba-card.after  .ba-chip { background: rgba(16,185,129,0.14); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.35); }
+
+    /* ACT 5: Heavy Stack vs Kernus Centered ThinkingOrb + Detective */
+    #battleArena { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); width: 680px; height: 300px; z-index: 22; opacity: 0; pointer-events: none; transition: opacity 0.35s ease; }
+    #battleArena.open { opacity: 1; }
+    .heavy-pile { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column-reverse; gap: 7px; width: 290px; }
+    .heavy-block {
+      background: rgba(18, 18, 26, 0.96); border: 1px solid rgba(255,255,255,0.14); border-radius: 10px;
+      padding: 8px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      font-family: var(--font-mono); font-size: 11.5px; color: #e4e4e7; box-shadow: 0 10px 26px rgba(0,0,0,0.55);
+      transform: translateY(-90px); opacity: 0; transition: transform 0.42s var(--ease-bouncy), opacity 0.3s ease;
+    }
+    .heavy-block.landed { transform: translateY(0); opacity: 1; }
+    .heavy-block.blasted { transform: translate(var(--bx), var(--by)) rotate(var(--br)) scale(0.75); opacity: 0; transition: transform 0.68s var(--ease-expo), opacity 0.48s ease; }
+    .hb-left { display: flex; align-items: center; gap: 9px; font-weight: 600; }
+    .hb-ram { color: #f87171; font-weight: 600; }
+    .kernus-center-unit {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(0.45);
+      opacity: 0; width: 420px; text-align: center;
+      display: flex; flex-direction: column; align-items: center; gap: 10px;
+      transition: transform 0.56s var(--ease-bouncy), opacity 0.28s ease;
+    }
+    .kernus-center-unit.slam { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+    .micro-specs { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 400px; }
+    .ms-pill {
+      font-family: var(--font-mono); font-size: 10px; padding: 5px 10px; border-radius: 8px;
+      background: rgba(18, 18, 26, 0.94); border: 1px solid rgba(255,255,255,0.13);
+      color: var(--muted); transition: transform 0.28s var(--ease-bouncy), color 0.22s ease, border-color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
+    }
+    .ms-pill.magnified {
+      transform: scale(1.14); color: #ffffff; background: rgba(16, 185, 129, 0.24);
+      border-color: rgba(52, 211, 153, 0.85); box-shadow: 0 0 22px rgba(16,185,129,0.28); z-index: 4;
+    }
+
+    /* ACT 6: X-Ray Docker Socket (:ro) */
+    #xrayStage {
+      position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%) scale(0.94);
+      width: 660px; height: 210px; z-index: 22;
+      background: rgba(10, 14, 18, 0.95); border: 1px solid rgba(16,185,129,0.34); border-radius: 16px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      overflow: hidden; opacity: 0; pointer-events: none; transition: opacity 0.35s ease, transform 0.45s var(--ease-expo);
+    }
+    #xrayStage.open { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    .xray-beam { position: absolute; top: 0; bottom: 0; left: -120px; width: 110px; background: linear-gradient(90deg, transparent, rgba(16,185,129,0.28), rgba(56,189,248,0.38), transparent); transition: left 1.4s var(--ease-cam); }
+    .xray-beam.scan { left: 700px; }
+    .xray-cable { display: flex; align-items: center; gap: 14px; padding: 12px 22px; border-radius: 999px; background: #141a22; border: 1px solid rgba(56,189,248,0.38); font-family: var(--font-mono); font-size: 13.5px; color: #e2e8f0; }
+    .xray-badge { padding: 6px 14px; border-radius: 999px; font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; background: rgba(16,185,129,0.16); border: 1px solid rgba(52,211,153,0.65); color: #6ee7b7; opacity: 0; transform: scale(0.85); transition: opacity 0.35s ease, transform 0.4s var(--ease-bouncy); }
+    .xray-badge.show { opacity: 1; transform: scale(1); }
+
+    /* ACT 7: Low-Level Nodes Stage */
+    #nodePipeline { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%) scale(0.95); width: 880px; height: 340px; z-index: 24; opacity: 0; pointer-events: none; transition: opacity 0.4s ease, transform 0.55s var(--ease-expo); }
+    #nodePipeline.open { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    .pipe-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+    .pipe-wire { fill: none; stroke: rgba(255,255,255,0.16); stroke-width: 2; stroke-dasharray: 5 5; transition: stroke 0.35s ease; }
+    .pipe-wire.lit { stroke: rgba(56, 189, 248, 0.85); stroke-dasharray: none; }
+    .pipe-wire.lit-green { stroke: rgba(16, 185, 129, 0.88); stroke-dasharray: none; }
+    .pipe-dot { opacity: 0; filter: drop-shadow(0 0 8px currentColor); }
+    .p-node { position: absolute; background: rgba(10, 14, 18, 0.96); border: 1px solid rgba(255,255,255,0.14); border-radius: 13px; padding: 12px 14px; box-shadow: 0 18px 46px rgba(0,0,0,0.68); transition: border-color 0.3s ease, box-shadow 0.3s ease; }
+    .p-node.active-cyan  { border-color: rgba(56,189,248,0.8); box-shadow: 0 0 0 1px rgba(56,189,248,0.3), 0 18px 46px rgba(0,0,0,0.75); }
+    .p-node.active-green { border-color: rgba(16,185,129,0.82); box-shadow: 0 0 0 1px rgba(16,185,129,0.32), 0 18px 46px rgba(0,0,0,0.75); }
+    .p-node.active-red   { border-color: rgba(239,68,68,0.82); box-shadow: 0 0 0 1px rgba(239,68,68,0.32), 0 18px 46px rgba(0,0,0,0.75); }
+    .pn-kicker { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .pn-title { font-weight: 700; font-size: 13px; color: var(--ink); margin-top: 2px; }
+    .pn-sub { font-family: var(--font-mono); font-size: 10px; color: var(--muted); margin-top: 3px; }
+    .pn-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 6px; font-family: var(--font-mono); font-size: 9.5px; background: #161b22; border: 1px solid rgba(255,255,255,0.09); color: #cbd5e1; transition: all 0.25s ease; }
+    .pn-chip.hit { background: rgba(16,185,129,0.18); border-color: rgba(16,185,129,0.6); color: #6ee7b7; }
+    .pn-chip.hit-red { background: rgba(239,68,68,0.2); border-color: rgba(239,68,68,0.6); color: #fca5a5; }
+    .pn-port { position: absolute; width: 9px; height: 9px; border-radius: 99px; background: #1e2430; border: 2px solid rgba(255,255,255,0.45); }
+
+    /* ACT 7c: Liquid Gooey 1 -> 8 Split */
+    #gooeyStage { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); width: 580px; height: 300px; z-index: 25; opacity: 0; pointer-events: none; transition: opacity 0.35s ease; }
+    #gooeyStage.open { opacity: 1; }
+    .gooey-field { position: absolute; inset: 0; filter: url(#kernus-goo); }
+    .goo-core { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; border-radius: 99px; background: #ef4444; transform: translate(-50%, -50%) scale(0.2); transition: transform 0.5s var(--ease-bouncy), opacity 0.4s ease; }
+    .goo-core.drop { transform: translate(-50%, -50%) scale(1); }
+    .goo-core.split { transform: translate(-50%, -50%) scale(0.35); opacity: 0.7; }
+    .goo-sat { position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; border-radius: 99px; transform: translate(-50%, -50%) scale(0.4); transition: transform 0.85s var(--ease-bouncy); }
+    .goo-sat.fly { transform: translate(calc(-50% + var(--gx)), calc(-50% + var(--gy))) scale(1); }
+    .goo-lbl { position: absolute; left: 50%; top: 50%; transform: translate(calc(-50% + var(--gx)), calc(-50% + var(--gy) + 32px)); font-family: var(--font-mono); font-size: 10px; font-weight: 600; color: #f4f4f0; opacity: 0; transition: opacity 0.4s ease 0.35s; }
+    #gooeyStage.split-on .goo-lbl { opacity: 1; }
+
+    /* ACT 8: Mini Slack Form */
+    .mini-body { padding: 13px 15px 15px; display: grid; gap: 9px; }
+    .mini-lbl { font-size: 10px; font-family: var(--font-mono); text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+    .mini-inp { background: #08080c; border: 1px solid var(--border-strong); border-radius: 7px; padding: 7px 10px; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink); min-height: 31px; display: flex; align-items: center; justify-content: space-between; }
+    .mini-inp.active { border-color: #e01e5a; box-shadow: 0 0 0 3px rgba(224,30,90,0.2); }
+    .mini-drop { background: #14141d; border: 1px solid var(--border-strong); border-radius: 7px; padding: 4px; display: none; gap: 2px; }
+    .mini-drop.open { display: grid; }
+    .mini-opt { padding: 5px 8px; border-radius: 5px; font-size: 11px; display: flex; justify-content: space-between; color: var(--muted); }
+    .mini-opt.hi { background: rgba(224,30,90,0.22); color: #f472b6; font-weight: 600; }
+    .mini-btn { width: 100%; border: none; border-radius: 7px; padding: 8px; background: var(--ink); color: #060608; font-weight: 700; font-size: 12px; transition: transform 0.14s ease, background 0.2s ease; }
+    .mini-btn.pressed { transform: scale(0.96); background: #34d399; }
+
+    /* ACT 9: Real TUI -> Live Web UI Morph */
+    #tuiWin { left: 50%; top: 10%; transform: translateX(-50%) scale(0.94); width: 800px; max-width: 92%; }
+    #tuiWin.open { transform: translateX(-50%) scale(1); pointer-events: auto; }
+    .tui-screen { background: #09090b; color: #fafafa; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.45; }
+    .tui-header { background: #18181b; padding: 6px 12px; border-bottom: 1px solid #3f3f46; display: flex; justify-content: space-between; }
+    .tui-grid { display: grid; grid-template-columns: 245px 1fr; min-height: 270px; }
+    .tui-left { border-right: 1px solid #3f3f46; padding: 8px 10px; }
+    .tui-right { padding: 8px 14px; }
+    .tui-row { padding: 3px 6px; border-radius: 3px; display: flex; justify-content: space-between; }
+    .tui-row.sel { background: #27272a; }
+    .tui-status { background: #18181b; padding: 5px 12px; border-top: 1px solid #3f3f46; font-size: 10.5px; color: #a1a1aa; display: flex; gap: 14px; flex-wrap: wrap; }
+    .tui-bar-g { color: #10b981; } .tui-bar-y { color: #f59e0b; } .tui-dim { color: #71717a; }
+    .iframe-stage { position: relative; width: 100%; height: 356px; overflow: hidden; background: #060608; }
+    .iframe-stage iframe { position: absolute; top: 0; left: 0; width: 1440px; height: 740px; border: none; transform: scale(0.555); transform-origin: top left; }
+
+    /* CLEAN CINEMATIC END-CARD (Pure video outro, zero UI chrome!) */
+    #finaleCard {
+      position: absolute; left: 50%; top: 56%; transform: translate(-50%, -44%) scale(0.94);
+      text-align: center; z-index: 32; opacity: 0; pointer-events: none;
+      transition: opacity 0.6s ease, transform 0.65s var(--ease-expo);
+    }
+    #finaleCard.open { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    .fin-cmd {
+      display: inline-block; margin-top: 14px; padding: 8px 16px; border-radius: 999px;
+      background: rgba(15, 15, 22, 0.9); border: 1px solid var(--border-strong);
+      font-family: var(--font-mono); font-size: 12.5px; color: #34d399;
+    }
+
+    /* Ghost Cursor */
+    #ghostCursor { position: absolute; left: 0; top: 0; z-index: 80; pointer-events: none; opacity: 0; transform: translate(-80px, -80px); transition: transform 0.78s var(--ease-cam), opacity 0.26s ease; }
+    #ghostCursor.visible { opacity: 1; }
+    #ghostCursor svg { width: 38px; height: 38px; filter: drop-shadow(0 8px 16px rgba(0,0,0,0.75)); transition: transform 0.14s ease; }
+    #ghostCursor.pressing svg { transform: scale(0.84) rotate(-6deg); }
+    .cursor-ripple { position: absolute; left: 4px; top: 4px; width: 40px; height: 40px; border-radius: 99px; border: 2.5px solid rgba(255,255,255,0.92); transform: translate(-50%,-50%) scale(0.2); opacity: 0; }
+    .cursor-ripple.pop { animation: c-pop 0.48s var(--ease-expo) forwards; }
+    @keyframes c-pop { 0% { opacity: 0.95; transform: translate(-50%,-50%) scale(0.2); } 100% { opacity: 0; transform: translate(-50%,-50%) scale(2.1); } }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute;">
+    <defs>
+      <filter id="kernus-goo">
+        <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="blur" />
+        <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="goo" />
+        <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- PURE 16:9 RECORDABLE CINEMA VIEWPORT (Zero buttons/HUD inside!) -->
+  <div class="cinema-shell" id="cinemaShell">
+    <canvas id="bgShaderCanvas"></canvas>
+    <div id="warpOverlay"></div>
+
+    <!-- Kinetic Writing Storyteller (Fixed 2-line punchy beats — zero jumping!) -->
+    <div id="kineticLayer">
+      <div class="kin-sub" id="kinSub"></div>
+      <div class="kin-slot" id="kinSlot1"></div>
+      <div class="kin-slot" id="kinSlot2"></div>
+    </div>
+
+    <!-- CLI / TUI Focused Callout (ONLY shown when paused on the Terminal in Act 9) -->
+    <div id="tuiCallout">
+      <span style="color:#38bdf8;font-weight:700;">● CLI &amp; TUI</span>
+      <span id="tuiCalloutText">Tudo também funciona no terminal via SSH — kernus see</span>
+    </div>
+
+    <div id="cameraRig">
+      <div id="botActor"><div class="bot-float"><canvas id="storyBotCanvas"></canvas></div></div>
+
+      <!-- ACT 1: Full-Height Authentic iPhone (Clean empty screen -> ONLY WhatsApp pops inside!) -->
+      <div id="iphoneMockup">
+        <div class="iphone-island"></div>
+        <div class="iphone-clock">03:14</div>
+        <div class="iphone-date">prod-vps-01</div>
+        <div class="iphone-feed" style="margin-top:16px;">
+          <div class="iphone-notif-slot" id="iphoneNotifSlot"></div>
+        </div>
+        <div class="iphone-homebar"></div>
+      </div>
+
+      <!-- ACT 2: Crystal-Clear 3-Node Capture (Docker Logo -> Kernus Orb -> SQLite 100 Lines) -->
+      <div id="captureStage">
+        <svg class="pipe-svg">
+          <path id="cWireDockerOrb" class="pipe-wire" />
+          <path id="cWireOrbDb" class="pipe-wire" />
+          <circle id="cPkt1" class="pipe-dot" r="5" fill="#ef4444" style="color:#ef4444;" />
+          <circle id="cPkt2" class="pipe-dot" r="5" fill="#10b981" style="color:#10b981;" />
+        </svg>
+
+        <div class="p-node" id="cNodeDocker" style="left:16px;top:92px;width:214px;">
+          <div class="pn-port" id="cPortDockerOut" style="right:-5px;top:50%;transform:translateY(-50%);"></div>
+          <div style="display:flex;align-items:center;gap:9px;">
+            <div style="width:36px;height:36px;border-radius:9px;background:rgba(36,150,237,0.16);border:1px solid rgba(36,150,237,0.42);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <svg width="24" height="18" viewBox="0 0 24 18" fill="#2496ed">
+                <rect x="4" y="4" width="3" height="2.6" rx="0.4"/><rect x="7.8" y="4" width="3" height="2.6" rx="0.4"/>
+                <rect x="11.6" y="4" width="3" height="2.6" rx="0.4"/><rect x="7.8" y="0.8" width="3" height="2.6" rx="0.4"/>
+                <rect x="11.6" y="0.8" width="3" height="2.6" rx="0.4"/><rect x="0.6" y="7.2" width="3" height="2.6" rx="0.4"/>
+                <rect x="4" y="7.2" width="3" height="2.6" rx="0.4"/><rect x="7.8" y="7.2" width="3" height="2.6" rx="0.4"/>
+                <rect x="11.6" y="7.2" width="3" height="2.6" rx="0.4"/><rect x="15.4" y="7.2" width="3" height="2.6" rx="0.4"/>
+                <path d="M23.4 8.2c-.8-.5-2.1-.6-3.1-.3-.2-1.2-1-2.2-1.9-2.9l-.4-.3-.3.4c-.6.8-.8 2.1-.4 3.2-.5.3-1.4.7-2.6.7H.2c-.2 2.4.4 5.5 2.4 7.2 1.8 1.5 4.4 1.8 7 1.8 5.2 0 9.4-2.4 11.4-7.2.9 0 2.7 0 3.6-1.8l.2-.4-.4-.4z"/>
+              </svg>
+            </div>
+            <div><div class="pn-kicker">Docker Event</div><div class="pn-title">payments-api</div></div>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:9px;">
+            <span class="pn-chip" id="cChipDie">die · exit 137</span>
+            <span class="pn-chip" id="cChipOom">OOMKilled</span>
+          </div>
+        </div>
+
+        <div class="p-node" id="cNodeOrb" style="left:316px;top:58px;width:230px;text-align:center;">
+          <div class="pn-port" id="cPortOrbIn" style="left:-5px;top:50%;transform:translateY(-50%);"></div>
+          <div class="pn-port" id="cPortOrbOut" style="right:-5px;top:50%;transform:translateY(-50%);"></div>
+          <div class="pn-kicker">Kernus EventWatcher</div>
+          <div style="display:flex;justify-content:center;margin:5px 0 3px;"><canvas id="captureOrbCanvas"></canvas></div>
+          <div class="pn-title" id="cOrbTitle">Intercepting crash…</div>
+          <div class="pn-sub" id="cOrbSub">ContainerLogs(tail=100)</div>
+        </div>
+
+        <div class="p-node" id="cNodeDb" style="left:620px;top:66px;width:266px;">
+          <div class="pn-port" id="cPortDbIn" style="left:-5px;top:50%;transform:translateY(-50%);"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="pn-kicker">SQLite · kernus.db</span>
+            <span style="font-family:var(--font-mono);font-size:10px;color:#34d399;" id="cDbBadge">LOCKED</span>
+          </div>
+          <div class="pn-title" style="margin-bottom:6px;">Last 100 Lines Saved</div>
+          <div style="font-family:var(--font-mono);font-size:10px;line-height:1.5;color:#cbd5e1;background:#080a0f;border-radius:8px;padding:8px 9px;border:1px solid rgba(255,255,255,0.08);">
+            <div style="color:#94a3b8;">POST /webhooks/stripe (68MB)</div>
+            <div style="color:#fca5a5;">[fatal] runtime: out of memory</div>
+            <div style="color:#38bdf8;">main.handleWebhook handler.go:19</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ACT 3: Before vs After (Instant Visual Icons & Emotions!) -->
+      <div id="beforeAfterStage">
+        <div class="ba-card before">
+          <div style="font-family:var(--font-mono);font-size:10px;letter-spacing:0.12em;color:#f87171;" id="baBeforeKicker">SEM KERNUS</div>
+          <div class="ba-icon">😵‍💫</div>
+          <div style="font-size:20px;font-weight:700;color:#fff;" id="baBeforeTitle">5h fora do ar</div>
+          <div class="ba-chips" id="baBeforeBody">
+            <span class="ba-chip">✕ 0 logs</span>
+            <span class="ba-chip">📞 Cliente avisa às 08h</span>
+          </div>
+        </div>
+        <div class="ba-card after">
+          <div style="font-family:var(--font-mono);font-size:10px;letter-spacing:0.12em;color:#34d399;" id="baAfterKicker">COM KERNUS</div>
+          <div class="ba-icon">⚡</div>
+          <div style="font-size:20px;font-weight:700;color:#fff;" id="baAfterTitle">1 segundo</div>
+          <div class="ba-chips" id="baAfterBody">
+            <span class="ba-chip">✓ WhatsApp</span>
+            <span class="ba-chip">✓ 100 linhas</span>
+            <span class="ba-chip">✓ Resolvido</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ACT 2: Idiomatic Go OOM Bug Fix (Centered, 100% focus, zero clutter!) -->
+      <div id="goBugWin" class="stage-win" style="left:50%;top:18%;transform:translateX(-50%) scale(0.92);width:680px;max-width:88%;">
+        <div class="win-bar">
+          <div class="mac-dots"><span style="background:#ef4444;"></span><span style="background:#f59e0b;"></span><span style="background:#10b981;"></span></div>
+          <span>internal/webhook/handler.go — Go 1.25</span>
+          <span id="goTestBadge" style="color:#f87171;">OOM · 68MB ALLOC</span>
+        </div>
+        <div class="code-body" id="goCodeBody"></div>
+      </div>
+
+      <!-- ACT 5: Heavy Stack (Real Logos) vs Kernus Centered + Detective -->
+      <div id="battleArena">
+        <div class="heavy-pile" id="heavyPile">
+          <div class="heavy-block" id="hb1" style="--bx:-460px;--by:-110px;--br:-28deg;">
+            <span class="hb-left"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="#e6522c"/><path d="M12 5.5c2.2 2.4 3.5 4.6 3.5 6.8a3.5 3.5 0 1 1-7 0c0-2.2 1.3-4.4 3.5-6.8z" fill="#fff"/><rect x="8" y="17.2" width="8" height="1.8" rx="0.9" fill="#fff"/></svg>Prometheus</span>
+            <span class="hb-ram">420 MB</span>
+          </div>
+          <div class="heavy-block" id="hb2" style="--bx:440px;--by:-130px;--br:26deg;">
+            <span class="hb-left"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9.5" fill="#f46800"/><circle cx="12" cy="12" r="5" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="1.8" fill="#fff"/></svg>Grafana</span>
+            <span class="hb-ram">310 MB</span>
+          </div>
+          <div class="heavy-block" id="hb3" style="--bx:-440px;--by:90px;--br:-18deg;">
+            <span class="hb-left"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="4" height="16" rx="1.5" fill="#f59e0b"/><rect x="10" y="7" width="4" height="13" rx="1.5" fill="#fbbf24"/><rect x="17" y="11" width="4" height="9" rx="1.5" fill="#38bdf8"/></svg>Loki + Promtail</span>
+            <span class="hb-ram">280 MB</span>
+          </div>
+          <div class="heavy-block" id="hb4" style="--bx:450px;--by:85px;--br:22deg;">
+            <span class="hb-left"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 3a6 6 0 0 0-6 6v4l-1.8 2.5A1 1 0 0 0 5 17h14a1 1 0 0 0 .8-1.5L18 13V9a6 6 0 0 0-6-6z" fill="#ef4444"/><circle cx="12" cy="19.5" r="2" fill="#fca5a5"/></svg>Alertmanager</span>
+            <span class="hb-ram">140 MB</span>
+          </div>
+          <div class="heavy-block" id="hb5" style="--bx:20px;--by:-240px;--br:-14deg;">
+            <span class="hb-left"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="6" rx="8" ry="3.2" fill="#336791"/><path d="M4 6v12c0 1.8 3.6 3.2 8 3.2s8-1.4 8-3.2V6" stroke="#60a5fa" stroke-width="1.8" fill="rgba(51,103,145,0.65)"/><path d="M4 12c0 1.8 3.6 3.2 8 3.2s8-1.4 8-3.2" stroke="#60a5fa" stroke-width="1.6"/></svg>Postgres (metrics)</span>
+            <span class="hb-ram">290 MB</span>
+          </div>
+        </div>
+        <div class="kernus-center-unit" id="kernusCube">
+          <canvas id="battleOrbCanvas"></canvas>
+          <div style="font-family:var(--font-mono);font-size:12px;letter-spacing:0.12em;color:#f4f4f0;font-weight:700;">KERNUS · 19.4 MiB</div>
+          <div class="micro-specs">
+            <span class="ms-pill" id="ms1">19.4 MiB RAM</span>
+            <span class="ms-pill" id="ms2">0.12% CPU</span>
+            <span class="ms-pill" id="ms3">1 Go binary (CGO=0)</span>
+            <span class="ms-pill" id="ms4">SQLite AES-256</span>
+            <span class="ms-pill" id="ms5">8 native channels</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ACT 6: X-Ray Docker Socket (:ro) -->
+      <div id="xrayStage">
+        <div class="xray-beam" id="xrayBeam"></div>
+        <div class="xray-cable"><span style="color:#38bdf8;">●</span><span>/var/run/docker.sock<b style="color:#34d399;">:ro</b></span></div>
+        <div class="xray-badge" id="xrayBadge">🔒 READ-ONLY · ZERO WRITE ACCESS</div>
+      </div>
+
+      <!-- ACT 7a: Isolated docker-compose.yml -->
+      <div id="composeWin" class="stage-win" style="left:50%;top:15%;transform:translateX(-50%) scale(0.92);width:490px;">
+        <div class="win-bar">
+          <div class="mac-dots"><span style="background:#ef4444;"></span><span style="background:#f59e0b;"></span><span style="background:#10b981;"></span></div>
+          <span>docker-compose.yml</span>
+          <span style="color:#34d399;">DECLARATIVE LABELS</span>
+        </div>
+        <div class="code-body" id="composeCode"></div>
+      </div>
+
+      <!-- ACT 7b: Under-the-Hood Low-Level Nodes (Pixel-Perfect Wires) -->
+      <div id="nodePipeline">
+        <svg class="pipe-svg" id="pipeSvg">
+          <path id="wireDockerOrb" class="pipe-wire" />
+          <path id="wireOrbSqlite" class="pipe-wire" />
+          <path id="wireOrbNotify" class="pipe-wire" />
+          <circle id="pktDockerOrb" class="pipe-dot" r="5" fill="#38bdf8" style="color:#38bdf8;" />
+          <circle id="pktOrbSqlite" class="pipe-dot" r="5" fill="#10b981" style="color:#10b981;" />
+          <circle id="pktOrbNotify" class="pipe-dot" r="5" fill="#f472b6" style="color:#f472b6;" />
+        </svg>
+
+        <div class="p-node" id="nodeDocker" style="left:24px;top:102px;width:194px;">
+          <div class="pn-port" id="portDockerOut" style="right:-5px;top:50%;transform:translateY(-50%);"></div>
+          <div style="display:flex;align-items:center;gap:9px;">
+            <div style="width:34px;height:34px;border-radius:8px;background:rgba(36,150,237,0.16);border:1px solid rgba(36,150,237,0.42);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <svg width="22" height="16" viewBox="0 0 24 18" fill="#2496ed">
+                <rect x="4" y="4" width="3" height="2.6" rx="0.4"/><rect x="7.8" y="4" width="3" height="2.6" rx="0.4"/>
+                <rect x="11.6" y="4" width="3" height="2.6" rx="0.4"/><rect x="7.8" y="0.8" width="3" height="2.6" rx="0.4"/>
+                <rect x="11.6" y="0.8" width="3" height="2.6" rx="0.4"/><rect x="0.6" y="7.2" width="3" height="2.6" rx="0.4"/>
+                <rect x="4" y="7.2" width="3" height="2.6" rx="0.4"/><rect x="7.8" y="7.2" width="3" height="2.6" rx="0.4"/>
+                <rect x="11.6" y="7.2" width="3" height="2.6" rx="0.4"/><rect x="15.4" y="7.2" width="3" height="2.6" rx="0.4"/>
+                <path d="M23.4 8.2c-.8-.5-2.1-.6-3.1-.3-.2-1.2-1-2.2-1.9-2.9l-.4-.3-.3.4c-.6.8-.8 2.1-.4 3.2-.5.3-1.4.7-2.6.7H.2c-.2 2.4.4 5.5 2.4 7.2 1.8 1.5 4.4 1.8 7 1.8 5.2 0 9.4-2.4 11.4-7.2.9 0 2.7 0 3.6-1.8l.2-.4-.4-.4z"/>
+              </svg>
+            </div>
+            <div><div class="pn-kicker">Kernel Source</div><div class="pn-title">Docker Engine</div></div>
+          </div>
+          <div class="pn-sub">docker.sock:ro</div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;">
+            <span class="pn-chip" id="chipEventOom">event: oom</span>
+            <span class="pn-chip" id="chipEventDie">exit 137</span>
+          </div>
+        </div>
+
+        <div class="p-node" id="nodeOrb" style="left:328px;top:64px;width:230px;text-align:center;">
+          <div class="pn-port" id="portOrbIn" style="left:-5px;top:50%;transform:translateY(-50%);"></div>
+          <div class="pn-port" id="portOrbOutTop" style="right:-5px;top:36%;transform:translateY(-50%);"></div>
+          <div class="pn-port" id="portOrbOutBot" style="right:-5px;top:64%;transform:translateY(-50%);"></div>
+          <div class="pn-kicker">Rules Engine · kernus.yaml</div>
+          <div style="display:flex;justify-content:center;margin:5px 0 3px;"><canvas id="rulesOrbCanvas"></canvas></div>
+          <div class="pn-title" id="orbStatusLabel">Listening events…</div>
+          <div style="display:flex;justify-content:center;gap:5px;flex-wrap:wrap;margin-top:7px;">
+            <span class="pn-chip" id="chipRuleOom">oom_kill: true</span>
+            <span class="pn-chip" id="chipRuleDown">kernus.down</span>
+          </div>
+        </div>
+
+        <div class="p-node" id="nodeSqlite" style="left:672px;top:36px;width:184px;">
+          <div class="pn-port" id="portSqliteIn" style="left:-5px;top:50%;transform:translateY(-50%);"></div>
+          <div class="pn-kicker">Local Storage</div>
+          <div class="pn-title">SQLite · kernus.db</div>
+          <div class="pn-sub" id="sqliteStatus">AES-256 · idle</div>
+        </div>
+
+        <div class="p-node" id="nodeNotify" style="left:672px;top:194px;width:184px;">
+          <div class="pn-port" id="portNotifyIn" style="left:-5px;top:50%;transform:translateY(-50%);"></div>
+          <div class="pn-kicker">Dispatcher</div>
+          <div class="pn-title">8 Native Channels</div>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:7px;">
+            <span class="pn-chip" id="chipChSlack">Slack</span>
+            <span class="pn-chip" id="chipChWa">WhatsApp</span>
+            <span class="pn-chip" id="chipChTg">Telegram</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ACT 7c: Liquid Gooey 1 -> 8 Split -->
+      <div id="gooeyStage">
+        <div class="gooey-field">
+          <div class="goo-core" id="gooCore"></div>
+          <div class="goo-sat" style="background:#25d366;--gx:-180px;--gy:-90px;"></div>
+          <div class="goo-sat" style="background:#e01e5a;--gx:-65px;--gy:-112px;"></div>
+          <div class="goo-sat" style="background:#2aabee;--gx:65px;--gy:-112px;"></div>
+          <div class="goo-sat" style="background:#5865f2;--gx:180px;--gy:-90px;"></div>
+          <div class="goo-sat" style="background:#f4f4f0;--gx:-180px;--gy:84px;"></div>
+          <div class="goo-sat" style="background:#f59e0b;--gx:-65px;--gy:106px;"></div>
+          <div class="goo-sat" style="background:#ef4444;--gx:65px;--gy:106px;"></div>
+          <div class="goo-sat" style="background:#10b981;--gx:180px;--gy:84px;"></div>
+        </div>
+        <div class="goo-lbl" style="--gx:-180px;--gy:-90px;">WhatsApp</div>
+        <div class="goo-lbl" style="--gx:-65px;--gy:-112px;">Slack</div>
+        <div class="goo-lbl" style="--gx:65px;--gy:-112px;">Telegram</div>
+        <div class="goo-lbl" style="--gx:180px;--gy:-90px;">Discord</div>
+        <div class="goo-lbl" style="--gx:-180px;--gy:84px;">Resend</div>
+        <div class="goo-lbl" style="--gx:-65px;--gy:106px;">SMTP</div>
+        <div class="goo-lbl" style="--gx:65px;--gy:106px;">Twilio</div>
+        <div class="goo-lbl" style="--gx:180px;--gy:84px;">Webhook</div>
+      </div>
+
+      <!-- ACT 8: Mini Slack Notifier Setup -> Vertical DistortionWave Receipt -->
+      <div id="miniNotifWin" class="stage-win" style="left:8%;top:14%;width:400px;">
+        <div class="win-bar">
+          <div class="mac-dots"><span style="background:#ef4444;"></span><span style="background:#f59e0b;"></span><span style="background:#10b981;"></span></div>
+          <span>Kernus · Add Notifier</span>
+          <span style="color:#34d399;">AES-256</span>
+        </div>
+        <div class="mini-body" id="miniFormView">
+          <div>
+            <div class="mini-lbl">Provider</div>
+            <div class="mini-inp" id="mProvider"><span>Select provider...</span><span>▾</span></div>
+            <div class="mini-drop" id="mDrop">
+              <div class="mini-opt"><span>WhatsApp Cloud API</span><span>Meta</span></div>
+              <div class="mini-opt" id="optSlack"><span>Slack Incoming Webhook</span><span>#channel</span></div>
+              <div class="mini-opt"><span>Resend (Email API)</span><span>re_</span></div>
+            </div>
+          </div>
+          <div><div class="mini-lbl">Channel Name</div><div class="mini-inp" id="mName">&nbsp;</div></div>
+          <div><div class="mini-lbl">Slack Webhook URL</div><div class="mini-inp" id="mTarget">&nbsp;</div></div>
+          <button class="mini-btn" id="mSendBtn" type="button">Send Test Alert</button>
+        </div>
+        <div id="miniReceiptView" style="display:none;padding:24px 18px;text-align:center;">
+          <div style="width:42px;height:42px;border-radius:99px;background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.5);color:#34d399;font-size:18px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;margin-bottom:10px;">✓</div>
+          <div style="font-weight:700;font-size:15px;color:#fff;">Notifier Armed · #ops-slack</div>
+          <div style="font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-top:4px;">HTTP 200 · 142ms · AES-256-GCM saved</div>
+        </div>
+      </div>
+
+      <!-- ACT 9: Real TUI (`kernus see`) -> DistortionWave Morph -> Live Web UI -->
+      <div id="tuiWin" class="stage-win">
+        <div class="win-bar">
+          <div class="mac-dots"><span style="background:#ef4444;"></span><span style="background:#f59e0b;"></span><span style="background:#10b981;"></span></div>
+          <span id="tuiBarTitle">terminal — bash</span>
+          <span id="tuiModeBadge" style="color:#34d399;">CLI</span>
+        </div>
+        <div id="tuiCliPrompt" class="code-body" style="min-height:290px;"></div>
+        <div id="tuiRealView" class="tui-screen" style="display:none;">
+          <div class="tui-header">
+            <span><b>KERNUS</b> | 03:16:04 | <span style="color:#fff;">● connected</span></span>
+            <span class="tui-dim">docker.sock</span>
+          </div>
+          <div class="tui-grid">
+            <div class="tui-left">
+              <div class="tui-dim" style="margin-bottom:6px;">Containers (6 total)</div>
+              <div class="tui-row"><span><span class="tui-dim">▾</span> <b>nginx-web</b> <span class="tui-dim">(2)</span></span><span class="tui-dim">2 run</span></div>
+              <div class="tui-row" style="padding-left:14px;"><span style="color:#10b981;">▶ nginx-web-1</span><span class="tui-dim">8080</span></div>
+              <div class="tui-row" style="padding-left:14px;"><span style="color:#10b981;">▶ nginx-web-2</span><span class="tui-dim">8081</span></div>
+              <div class="tui-row sel"><span style="color:#10b981;">▶ payments-api</span><span class="tui-dim">3000</span></div>
+              <div class="tui-row"><span style="color:#10b981;">▶ postgres-db</span><span class="tui-dim">5432</span></div>
+              <div class="tui-row"><span style="color:#10b981;">▶ redis-cache</span><span class="tui-dim">6379</span></div>
+              <div class="tui-row"><span style="color:#ef4444;">■ worker-queue</span><span class="tui-dim">exit 1</span></div>
+            </div>
+            <div class="tui-right">
+              <div style="margin-bottom:8px;"><span class="tui-dim">Overview</span> &nbsp;<b>&gt; Stats &lt;</b>&nbsp; <span class="tui-dim">Network &nbsp; Storage &nbsp; Logs</span></div>
+              <div style="margin-bottom:8px;"><b>CPU Usage</b></div>
+              <div>Total &nbsp;&nbsp; <span class="tui-bar-g">██████</span><span class="tui-dim">░░░░░░░░░░░░░░░░░░</span> 24.2% (4 cores)</div>
+              <div style="margin:10px 0 6px;"><b>Memory</b></div>
+              <div>Total &nbsp;&nbsp; <span class="tui-bar-g">████████</span><span class="tui-dim">░░░░░░░░░░░░░░░░</span> 31.4% 160MB / 512MB</div>
+              <div>RSS &nbsp;&nbsp;&nbsp;&nbsp; <span class="tui-bar-g">██████</span><span class="tui-dim">░░░░░░░░░░░░░░░░░░</span> 24.0% 122MB</div>
+              <div style="margin:10px 0 6px;"><b>Network I/O</b></div>
+              <div>RX &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <span class="tui-bar-y">██████████████</span><span class="tui-dim">░░░░░░░░░░</span> 142.8MB</div>
+              <div>TX &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <span class="tui-bar-g">██████████</span><span class="tui-dim">░░░░░░░░░░░░░░</span> 98.4MB</div>
+            </div>
+          </div>
+          <div class="tui-status">
+            <span><b>Containers</b></span><span>s start</span><span>t stop</span><span>p pause</span><span>/ filter</span><span>f running</span><span>q quit</span>
+          </div>
+        </div>
+        <div id="liveWebView" class="iframe-stage" style="display:none;">
+          <iframe id="liveWebFrame" title="Kernus Live Web UI"></iframe>
+        </div>
+      </div>
+
+      <!-- CLEAN CINEMATIC END-CARD -->
+      <div id="finaleCard">
+        <div class="metal-text" style="font-size:52px;font-weight:700;letter-spacing:0.14em;">KERNUS</div>
+        <div style="font-family:var(--font-mono);font-size:12.5px;color:var(--muted);margin-top:4px;" id="finTagline">19.4 MB · Go · SQLite · 8 Channels · 100% Open Source (MIT)</div>
+        <div class="fin-cmd">$ docker compose up -d</div>
+      </div>
+
+      <div id="iosStageStack"></div>
+
+      <div id="ghostCursor" aria-hidden="true">
+        <div class="cursor-ripple" id="cursorRipple"></div>
+        <svg viewBox="0 0 36 36" fill="none">
+          <path d="M6 4L29 16.8L18.5 19.6L13.8 30.2L6 4Z" fill="#f4f4f0" stroke="#060608" stroke-width="2.4" stroke-linejoin="round"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- EXTERNAL DIRECTOR CONTROLS (Outside the 16:9 frame — clean for screen recording!) -->
+  <div class="director-bar">
+    <div class="dir-group">
+      <span class="metal-text" style="font-weight:700;font-size:15px;letter-spacing:0.1em;margin-right:4px;">KERNUS</span>
+      <button class="bot-sw active" data-b="sentinel" type="button"><span class="sw-dot" style="background:#ff5252;"></span>Sentinel</button>
+      <button class="bot-sw" data-b="pulse" type="button"><span class="sw-dot" style="background:#f59e0b;"></span>Pulse</button>
+      <button class="bot-sw" data-b="ghost" type="button"><span class="sw-dot" style="background:#06b6d4;"></span>Ghost</button>
+      <button class="bot-sw" data-b="mint" type="button"><span class="sw-dot" style="background:#10b981;"></span>Mint</button>
+    </div>
+    <div class="dir-group">
+      <button id="btnLang" class="hud-pill" type="button">🇧🇷 PT-BR</button>
+      <button id="btnMute" class="hud-pill" type="button">🔊 Som ON</button>
+      <button id="btnExportMP4" class="hud-pill" type="button">⏺ Export MP4</button>
+      <div class="metal-btn-wrap"><button class="metal-btn" id="btnStart" type="button">▶ Play Film</button></div>
+      <a href="/" class="hud-pill">Dashboard →</a>
+    </div>
+  </div>
+
+  <script type="module">
+    import { CuteRobotSynth, KernusStoryBot, KernusThinkingOrb, KernusBgShader, playDistortionWave, typeSpeech } from './kernus-cinema.js';
+
+    const COPY = {
+      pt: {
+        startBtn: '▶ Play Film', muteOn: '🔊 Som ON', muteOff: '🔇 Som OFF',
+        baBeforeKicker: 'SEM KERNUS', baBeforeTitle: '5h fora do ar',
+        baBeforeBody: '<span class="ba-chip">✕ 0 logs</span><span class="ba-chip">📞 Cliente avisa às 08h</span>',
+        baAfterKicker: 'COM KERNUS', baAfterTitle: '1 segundo',
+        baAfterBody: '<span class="ba-chip">✓ WhatsApp</span><span class="ba-chip">✓ 100 linhas</span><span class="ba-chip">✓ Resolvido</span>',
+        tuiCallout: 'Tudo também funciona no terminal via SSH — kernus see',
+        k1Sub: '03:14 AM',        k1A: 'Tudo em silêncio.',        k1B: 'Até o servidor cair.',
+        k2Sub: 'ÚLTIMAS 100 LINHAS', k2A: 'O Docker apaga os logs.', k2B: 'O Kernus salva antes.',
+        k3Sub: 'A DIFERENÇA',     k3A: 'Sem procurar no escuro.',  k3B: 'A resposta já chega pronta.',
+        k4Sub: 'CAUSA RAIZ',      k4A: 'Você vê a linha exata.',   k4B: 'E corrige na hora.',
+        k5Sub: 'LEVE DE VERDADE', k5A: 'Cinco sistemas pesados.',  k5B: 'Trocados por 19 MB.',
+        k6Sub: 'SEGURANÇA',       k6A: 'Apenas leitura.',          k6B: 'Zero risco em produção.',
+        k7aSub: 'SIMPLES ASSIM',  k7aA: 'Duas linhas no projeto.', k7aB: 'E nada mais.',
+        k7bSub: 'POR BAIXO DOS PANOS', k7bA: 'Um evento entra.',   k7bB: 'Oito canais recebem.',
+        k8Sub: 'SEUS CANAIS',     k8A: 'Conecte seu time.',        k8B: 'Em um clique.',
+        k9Sub: 'DOIS MUNDOS',     k9A: 'No terminal.',             k9B: 'Ou no navegador.'
+      },
+      en: {
+        startBtn: '▶ Play Film', muteOn: '🔊 Sound ON', muteOff: '🔇 Sound OFF',
+        baBeforeKicker: 'WITHOUT KERNUS', baBeforeTitle: '5h offline',
+        baBeforeBody: '<span class="ba-chip">✕ 0 logs</span><span class="ba-chip">📞 Client calls at 8 AM</span>',
+        baAfterKicker: 'WITH KERNUS', baAfterTitle: '1 second',
+        baAfterBody: '<span class="ba-chip">✓ WhatsApp</span><span class="ba-chip">✓ 100 lines</span><span class="ba-chip">✓ Fixed</span>',
+        tuiCallout: 'Everything also runs right in your terminal over SSH — kernus see',
+        k1Sub: '03:14 AM',        k1A: 'Dead quiet.',              k1B: 'Until your server crashes.',
+        k2Sub: 'LAST 100 LINES',  k2A: 'Docker wipes the logs.',   k2B: 'Kernus saves them first.',
+        k3Sub: 'THE DIFFERENCE',  k3A: 'No guessing in the dark.', k3B: 'The answer arrives ready.',
+        k4Sub: 'ROOT CAUSE',      k4A: 'See the exact line.',      k4B: 'Fix it in seconds.',
+        k5Sub: 'ZERO BLOAT',      k5A: 'Five heavy tools.',        k5B: 'Replaced by 19 MB.',
+        k6Sub: 'SECURITY',        k6A: 'Read-only access.',        k6B: 'Zero risk in production.',
+        k7aSub: 'THAT SIMPLE',    k7aA: 'Two lines in your app.',  k7aB: 'Nothing else.',
+        k7bSub: 'UNDER THE HOOD', k7bA: 'One event enters.',       k7bB: 'Eight channels fire.',
+        k8Sub: 'YOUR CHANNELS',   k8A: 'Connect your team.',       k8B: 'In one click.',
+        k9Sub: 'TWO WORLDS',      k9A: 'In your terminal.',        k9B: 'Or in your browser.'
+      }
+    };
+
+    let lang = 'pt';
+    const T = (k) => COPY[lang][k];
+    function applyLangUI() {
+      document.getElementById('btnLang').textContent = lang === 'pt' ? '🇧🇷 PT-BR' : '🇺🇸 EN';
+      document.getElementById('btnStart').textContent = T('startBtn');
+      document.getElementById('btnMute').textContent = synth.muted ? T('muteOff') : T('muteOn');
+      document.getElementById('baBeforeKicker').textContent = T('baBeforeKicker');
+      document.getElementById('baBeforeTitle').textContent = T('baBeforeTitle');
+      document.getElementById('baBeforeBody').innerHTML = T('baBeforeBody');
+      document.getElementById('baAfterKicker').textContent = T('baAfterKicker');
+      document.getElementById('baAfterTitle').textContent = T('baAfterTitle');
+      document.getElementById('baAfterBody').innerHTML = T('baAfterBody');
+      document.getElementById('tuiCalloutText').textContent = T('tuiCallout');
+    }
+
+    let botKey = 'sentinel';
+    const synth = new CuteRobotSynth();
+    const bgShader = new KernusBgShader(document.getElementById('bgShaderCanvas'));
+    const bot = new KernusStoryBot(document.getElementById('storyBotCanvas'), botKey, 118);
+    const captureOrb = new KernusThinkingOrb(document.getElementById('captureOrbCanvas'), 76);
+    const battleOrb = new KernusThinkingOrb(document.getElementById('battleOrbCanvas'), 94);
+    const rulesOrb = new KernusThinkingOrb(document.getElementById('rulesOrbCanvas'), 76);
+
+    window.addEventListener('resize', () => bgShader.resize());
+    function loop(now) { bgShader.draw(now); bot.draw(now); captureOrb.draw(now); battleOrb.draw(now); rulesOrb.draw(now); requestAnimationFrame(loop); }
+    requestAnimationFrame(loop);
+
+    document.querySelectorAll('.bot-sw').forEach(btn => {
+      btn.addEventListener('click', () => {
+        botKey = btn.dataset.b; bot.setKey(botKey); bot.hop();
+        document.querySelectorAll('.bot-sw').forEach(x => x.classList.toggle('active', x === btn));
+      });
+    });
+    document.getElementById('btnLang').addEventListener('click', () => { lang = lang === 'pt' ? 'en' : 'pt'; applyLangUI(); });
+    document.getElementById('btnMute').addEventListener('click', () => { synth.setMuted(!synth.muted); applyLangUI(); });
+
+    let runID = 0, running = false;
+    const sleep = (ms, id) => new Promise((res, rej) => setTimeout(() => (id !== runID ? rej(new Error('abort')) : res()), ms));
+
+    function setCamera(ox, oy, scale) {
+      const rig = document.getElementById('cameraRig');
+      rig.style.transformOrigin = `${ox} ${oy}`;
+      rig.style.transform = scale === 1 ? 'scale(1)' : `scale(${scale})`;
+    }
+    function tremor() {
+      // Apply tremor to .cinema-shell so it NEVER overrides #cameraRig's active zoom scale()!
+      const shell = document.getElementById('cinemaShell');
+      shell.classList.remove('tremor'); void shell.offsetWidth; shell.classList.add('tremor');
+      setTimeout(() => shell.classList.remove('tremor'), 280);
+    }
+    function impactShake() {
+      const shell = document.getElementById('cinemaShell');
+      shell.classList.remove('shake'); void shell.offsetWidth; shell.classList.add('shake');
+      setTimeout(() => shell.classList.remove('shake'), 360);
+    }
+    async function fireWave(targetEl, opts = {}) {
+      synth.waveWhoosh();
+      tremor();
+      return playDistortionWave(targetEl, opts);
+    }
+
+    // Zero-Shift Punchy Kinetic Beat: Line 1 appears cleanly -> pause -> Line 2 appears -> comfortable reading hold!
+    async function kineticWrite(sub, line1, line2, accent, holdMs, id) {
+      const rig = document.getElementById('cameraRig');
+      const layer = document.getElementById('kineticLayer');
+      const sEl = document.getElementById('kinSub');
+      const l1 = document.getElementById('kinSlot1');
+      const l2 = document.getElementById('kinSlot2');
+      rig.style.opacity = '0.14';
+      rig.style.filter = 'blur(6px)';
+      sEl.textContent = sub;
+      l1.textContent = line1; l2.textContent = line2;
+      l2.style.color = accent || '#38bdf8';
+      l1.classList.remove('in'); l2.classList.remove('in');
+      layer.classList.add('open');
+      await sleep(140, id);
+      l1.classList.add('in'); synth.speakSyllable('happy');
+      await sleep(560, id);
+      l2.classList.add('in'); synth.pulsePing();
+      await sleep(holdMs, id);
+      l1.classList.remove('in'); l2.classList.remove('in');
+      layer.classList.remove('open');
+      rig.style.opacity = '1';
+      rig.style.filter = 'none';
+      await sleep(260, id);
+    }
+
+    function pushPhoneNotif(app, appLabel, title, body, urgent = false) {
+      synth.notifyChime(urgent);
+      const slot = document.getElementById('iphoneNotifSlot');
+      slot.innerHTML = `
+        <div class="ios-notif app-${app}">
+          <div class="ios-icon ${app}">${APP_BRAND_SVGS[app] || ''}</div>
+          <div style="flex:1;min-width:0;">
+            <div class="ios-top"><span class="ios-app-name">${appLabel}</span><span class="ios-time">${lang === 'pt' ? 'agora' : 'now'}</span></div>
+            <div class="ios-title">${title}</div>
+            <div class="ios-body">${body}</div>
+          </div>
+        </div>`;
+    }
+
+    function layoutCaptureWires() {
+      const stage = document.getElementById('captureStage');
+      const pr = stage.getBoundingClientRect();
+      const sx = stage.offsetWidth / (pr.width || 1), sy = stage.offsetHeight / (pr.height || 1);
+      const cOf = (id) => {
+        const r = document.getElementById(id).getBoundingClientRect();
+        return { x: ((r.left + r.width / 2) - pr.left) * sx, y: ((r.top + r.height / 2) - pr.top) * sy };
+      };
+      const wire = (pid, aId, bId) => {
+        const a = cOf(aId), b = cOf(bId), mx = (a.x + b.x) / 2;
+        document.getElementById(pid).setAttribute('d', `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} C ${mx.toFixed(1)} ${a.y.toFixed(1)}, ${mx.toFixed(1)} ${b.y.toFixed(1)}, ${b.x.toFixed(1)} ${b.y.toFixed(1)}`);
+      };
+      wire('cWireDockerOrb', 'cPortDockerOut', 'cPortOrbIn');
+      wire('cWireOrbDb', 'cPortOrbOut', 'cPortDbIn');
+    }
+
+    function moveBot(left, top) { const a = document.getElementById('botActor'); a.style.left = left; a.style.top = top; }
+    function moveNotifStack(left, top) { const s = document.getElementById('iosStageStack'); s.style.left = left; s.style.top = top; }
+    function clearNotifs() { document.getElementById('iosStageStack').innerHTML = ''; }
+
+    const APP_BRAND_SVGS = {
+      whatsapp: `<svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.79 14.01c-.24.68-1.41 1.3-1.95 1.38-.51.08-1.16.11-1.87-.12-.43-.14-.99-.32-1.7-.63-2.99-1.29-4.95-4.3-5.1-4.5-.15-.2-1.22-1.62-1.22-3.09s.77-2.2 1.04-2.5c.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.24.59.84 2.04.91 2.19.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.31.39-.45.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.14 1.01 2.1 1.33 2.4 1.48.3.15.47.12.64-.08.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.96.3.15.5.22.57.35.07.12.07.72-.17 1.4z"/></svg>`,
+      slack: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M6 15a2 2 0 1 1-2-2h2v2zm1 0a2 2 0 0 1 4 0v5a2 2 0 1 1-4 0v-5z" fill="#e01e5a"/><path d="M9 6a2 2 0 1 1 2-2v2H9zm0 1a2 2 0 0 1 0 4H4a2 2 0 1 1 0-4h5z" fill="#36c5f0"/><path d="M18 9a2 2 0 1 1 2 2h-2V9zm-1 0a2 2 0 0 1-4 0V4a2 2 0 1 1 4 0v5z" fill="#2eb67d"/><path d="M15 18a2 2 0 1 1-2 2v-2h2zm0-1a2 2 0 0 1 0-4h5a2 2 0 1 1 0 4h-5z" fill="#ecb22e"/></svg>`,
+      telegram: `<svg width="19" height="19" viewBox="0 0 24 24" fill="#fff"><path d="M21.4 4.2 3.3 11.2c-1.2.5-1.2 1.2-.2 1.5l4.6 1.4 10.7-6.7c.5-.3 1-.1.6.2l-8.7 7.8-.3 4.8c.5 0 .7-.2 1-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.5-1.4z"/></svg>`
+    };
+    function pushNotif(app, appLabel, title, body, urgent = false) {
+      synth.notifyChime(urgent);
+      const stack = document.getElementById('iosStageStack');
+      const el = document.createElement('div');
+      el.className = `ios-notif app-${app}`;
+      el.innerHTML = `
+        <div class="ios-icon ${app}">${APP_BRAND_SVGS[app] || ''}</div>
+        <div style="flex:1;min-width:0;">
+          <div class="ios-top"><span class="ios-app-name">${appLabel}</span><span class="ios-time">${lang === 'pt' ? 'agora' : 'now'}</span></div>
+          <div class="ios-title">${title}</div>
+          <div class="ios-body">${body}</div>
+        </div>`;
+      stack.prepend(el);
+      while (stack.children.length > 3) stack.lastElementChild.remove();
+    }
+
+    function stagePosOf(el, ox = 0.5, oy = 0.5) {
+      const shell = document.getElementById('cinemaShell').getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return { x: (r.left - shell.left) + r.width * ox, y: (r.top - shell.top) + r.height * oy };
+    }
+    function moveCursor(x, y) { const c = document.getElementById('ghostCursor'); c.classList.add('visible'); c.style.transform = `translate(${x}px, ${y}px)`; }
+    async function clickCursor(id) {
+      const c = document.getElementById('ghostCursor'), r = document.getElementById('cursorRipple');
+      c.classList.add('pressing'); r.classList.remove('pop'); void r.offsetWidth; r.classList.add('pop');
+      synth.keyTick(); await sleep(150, id); c.classList.remove('pressing');
+    }
+
+    function layoutNodeWires() {
+      const pipe = document.getElementById('nodePipeline');
+      const pr = pipe.getBoundingClientRect();
+      const scaleX = pipe.offsetWidth / (pr.width || 1), scaleY = pipe.offsetHeight / (pr.height || 1);
+      const centerOf = (id) => {
+        const r = document.getElementById(id).getBoundingClientRect();
+        return { x: ((r.left + r.width / 2) - pr.left) * scaleX, y: ((r.top + r.height / 2) - pr.top) * scaleY };
+      };
+      const connect = (pathId, fromId, toId) => {
+        const a = centerOf(fromId), b = centerOf(toId), mx = (a.x + b.x) / 2;
+        document.getElementById(pathId).setAttribute('d', `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} C ${mx.toFixed(1)} ${a.y.toFixed(1)}, ${mx.toFixed(1)} ${b.y.toFixed(1)}, ${b.x.toFixed(1)} ${b.y.toFixed(1)}`);
+      };
+      connect('wireDockerOrb', 'portDockerOut', 'portOrbIn');
+      connect('wireOrbSqlite', 'portOrbOutTop', 'portSqliteIn');
+      connect('wireOrbNotify', 'portOrbOutBot', 'portNotifyIn');
+    }
+
+    async function animatePacket(wireId, dotId, durationMs, id) {
+      const path = document.getElementById(wireId), dot = document.getElementById(dotId);
+      const len = path.getTotalLength();
+      dot.style.opacity = '1';
+      const start = performance.now();
+      return new Promise((res, rej) => {
+        function step(now) {
+          if (id !== runID) { dot.style.opacity = '0'; return rej(new Error('abort')); }
+          const p = Math.min(1, (now - start) / durationMs);
+          const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+          const pt = path.getPointAtLength(ease * len);
+          dot.setAttribute('cx', pt.x.toFixed(1)); dot.setAttribute('cy', pt.y.toFixed(1));
+          if (p < 1) requestAnimationFrame(step);
+          else { dot.style.opacity = '0'; res(); }
+        }
+        requestAnimationFrame(step);
+      });
+    }
+
+    async function say(tag, text, mood, id) {
+      document.getElementById('subTag').textContent = tag;
+      document.getElementById('subtitleDock').classList.add('open');
+      await typeSpeech(document.getElementById('subOut'), text, synth, mood, () => id !== runID);
+    }
+
+    async function typeInto(elId, text, id) {
+      const el = document.getElementById(elId); el.classList.add('active'); el.textContent = '';
+      for (let i = 0; i < text.length; i++) {
+        if (id !== runID) throw new Error('abort');
+        el.textContent += text[i]; synth.keyTick(); await sleep(30, id);
+      }
+      el.classList.remove('active');
+    }
+
+    async function typeComposeLine(prefixHTML, text, id) {
+      const el = document.getElementById('composeCode');
+      const base = el.dataset.base || '';
+      for (let i = 0; i <= text.length; i++) {
+        if (id !== runID) throw new Error('abort');
+        el.innerHTML = base + `<span class="cl sel">${prefixHTML}<span class="ss">${text.slice(0, i)}</span></span>`;
+        synth.keyTick(); await sleep(32, id);
+      }
+      el.dataset.base = base + `<span class="cl">${prefixHTML}<span class="ss">${text}</span></span>`;
+      el.innerHTML = el.dataset.base;
+    }
+
+    function resetAllStages() {
+      ['iphoneMockup','captureStage','beforeAfterStage','goBugWin','battleArena','xrayStage','composeWin','nodePipeline','gooeyStage','miniNotifWin','tuiWin','finaleCard'].forEach(x => {
+        document.getElementById(x).classList.remove('open');
+      });
+      document.getElementById('kineticLayer').classList.remove('open');
+      document.getElementById('tuiCallout').classList.remove('open');
+      document.getElementById('cameraRig').style.opacity = '1';
+      document.getElementById('cameraRig').style.filter = 'none';
+      document.getElementById('iphoneMockup').classList.remove('alert-glow');
+      document.getElementById('iphoneNotifSlot').innerHTML = '';
+      ['cNodeDocker','cNodeOrb','cNodeDb'].forEach(x => document.getElementById(x).classList.remove('active-red','active-cyan','active-green'));
+      ['cWireDockerOrb','cWireOrbDb'].forEach(x => document.getElementById(x).classList.remove('lit','lit-green'));
+      ['cChipDie','cChipOom'].forEach(x => document.getElementById(x).classList.remove('hit-red'));
+      captureOrb.setState('listening');
+      document.getElementById('cOrbTitle').textContent = 'Intercepting crash…';
+      document.getElementById('kernusCube').classList.remove('slam');
+      document.querySelectorAll('.heavy-block').forEach(b => b.classList.remove('landed','blasted'));
+      document.querySelectorAll('.ms-pill').forEach(p => p.classList.remove('magnified'));
+      document.getElementById('xrayBeam').classList.remove('scan');
+      document.getElementById('xrayBadge').classList.remove('show');
+      ['nodeDocker','nodeOrb','nodeSqlite','nodeNotify'].forEach(x => document.getElementById(x).classList.remove('active-cyan','active-green','active-red'));
+      ['wireDockerOrb','wireOrbSqlite','wireOrbNotify'].forEach(x => document.getElementById(x).classList.remove('lit','lit-green'));
+      ['chipEventOom','chipEventDie','chipRuleOom','chipRuleDown','chipChSlack','chipChWa','chipChTg'].forEach(x => document.getElementById(x).classList.remove('hit','hit-red'));
+      document.getElementById('orbStatusLabel').textContent = 'Listening events…';
+      document.getElementById('sqliteStatus').textContent = 'AES-256 · idle';
+      rulesOrb.setState('listening');
+      document.getElementById('gooeyStage').classList.remove('split-on');
+      document.getElementById('gooCore').classList.remove('drop','split');
+      document.querySelectorAll('.goo-sat').forEach(s => s.classList.remove('fly'));
+      document.getElementById('miniFormView').style.display = 'grid';
+      document.getElementById('miniReceiptView').style.display = 'none';
+      document.getElementById('mDrop').classList.remove('open');
+      document.getElementById('tuiCliPrompt').style.display = 'block';
+      document.getElementById('tuiRealView').style.display = 'none';
+      document.getElementById('liveWebView').style.display = 'none';
+      document.getElementById('ghostCursor').classList.remove('visible');
+      document.getElementById('botActor').style.opacity = '1';
+      clearNotifs();
+      setCamera('50%', '50%', 1);
+      moveBot('50%', '46%');
+      bot.setMood('sleeping'); bot.setAccessory(null); bot.setLook(0, 0);
+      bgShader.setMood('midnight');
+    }
+
+    function showBot(visible) {
+      document.getElementById('botActor').style.opacity = visible ? '1' : '0';
+    }
+
+    async function playStory() {
+      synth.unlock();
+      runID++;
+      const id = runID;
+      running = true;
+      document.body.classList.add('cinema-locked');
+      resetAllStages();
+
+      try {
+        // ============================================================
+        // BLOCK 1: THE CRASH & INSTANT FIX (Continuous story arc!)
+        // ============================================================
+
+        // Scene 1: 03:14 AM -> Clean empty iPhone -> WhatsApp alert pops inside!
+        await kineticWrite(T('k1Sub'), T('k1A'), T('k1B'), '#f87171', 1450, id);
+        showBot(true);
+        moveBot('30%', '50%');
+        const phone = document.getElementById('iphoneMockup');
+        phone.classList.add('open');
+        synth.snore(); await sleep(800, id);
+
+        bgShader.setMood('alarm');
+        phone.classList.add('alert-glow');
+        bot.setMood('worried'); bot.hop(); synth.gasp(); tremor();
+        setCamera('55%', '44%', 1.18);
+        pushPhoneNotif('whatsapp', 'WhatsApp', 'payments-api (exit 137)', 'OOMKilled · handler.go:19', true);
+        await sleep(1700, id);
+
+        // Scene 2: Immediate Root-Cause Fix in Go (Bot steps out -> 100% focus on code!)
+        phone.classList.remove('open'); showBot(false);
+        bgShader.setMood('midnight'); setCamera('50%', '46%', 1);
+        await kineticWrite(T('k4Sub'), T('k4A'), T('k4B'), '#34d399', 1350, id);
+
+        setCamera('50%', '40%', 1.08);
+        const goWin = document.getElementById('goBugWin');
+        const goBody = document.getElementById('goCodeBody');
+        const goBadge = document.getElementById('goTestBadge');
+        goBadge.textContent = 'OOM · 68MB ALLOC'; goBadge.style.color = '#f87171';
+        goBody.innerHTML =
+`<span class="cl"><span class="sk">func</span> <span class="sf">handleWebhook</span>(w http.ResponseWriter, r *http.Request) {</span>` +
+`<span class="cl err" id="bugLine1">    body, _ := io.ReadAll(r.Body) // 68MB payload -> OOM!</span>` +
+`<span class="cl err" id="bugLine2">    _ = json.Unmarshal(body, &amp;evt)</span>` +
+`<span class="cl">    w.WriteHeader(http.StatusOK)</span>` +
+`<span class="cl">}</span>`;
+        goWin.classList.add('open');
+        await sleep(480, id);
+
+        const bPos = stagePosOf(document.getElementById('bugLine1'), 0.35, 0.5);
+        moveCursor(bPos.x, bPos.y); await sleep(460, id); await clickCursor(id);
+        document.getElementById('ghostCursor').classList.remove('visible');
+
+        const l1 = document.getElementById('bugLine1');
+        const fix1 = '    r.Body = http.MaxBytesReader(w, r.Body, 1<<20)';
+        l1.className = 'cl sel'; l1.textContent = '';
+        for (let i = 0; i <= fix1.length; i++) { if (id !== runID) throw new Error('abort'); l1.textContent = fix1.slice(0, i); synth.keyTick(); await sleep(16, id); }
+        l1.className = 'cl fix';
+
+        const l2 = document.getElementById('bugLine2');
+        const fix2Full = [
+          '    if err := json.NewDecoder(r.Body).Decode(&evt); err != nil {',
+          '        http.Error(w, "payload too large", 413)',
+          '        return',
+          '    }'
+        ].join('\n');
+        l2.className = 'cl sel'; l2.textContent = '';
+        for (let i = 0; i <= fix2Full.length; i++) { if (id !== runID) throw new Error('abort'); l2.textContent = fix2Full.slice(0, i); synth.keyTick(); await sleep(11, id); }
+        l2.className = 'cl fix';
+
+        goBadge.textContent = 'go test PASS · 2.1MB'; goBadge.style.color = '#34d399';
+        await fireWave(goWin, { type: 'horizontal', palette: 'green', duration: 740 });
+        await sleep(950, id);
+
+        // Scene 3: Emotional Payoff — Before vs After (Visual Icons!)
+        goWin.classList.remove('open'); setCamera('50%', '46%', 1);
+        await kineticWrite(T('k3Sub'), T('k3A'), T('k3B'), '#34d399', 1300, id);
+        const ba = document.getElementById('beforeAfterStage');
+        ba.classList.add('open');
+        await sleep(2100, id);
+
+        // ============================================================
+        // BLOCK 2: HOW IS THAT POSSIBLE? (Zero duplicate nodes!)
+        // ============================================================
+
+        // Scene 4: Heavy Stack (1.4 GB) vs Kernus (19.4 MB) + Detective Bot (Generous timing!)
+        ba.classList.remove('open'); bgShader.setMood('battle');
+        await kineticWrite(T('k5Sub'), T('k5A'), T('k5B'), '#34d399', 1450, id);
+
+        const arena = document.getElementById('battleArena');
+        arena.classList.add('open');
+        for (const bid of ['hb1','hb2','hb3','hb4','hb5']) {
+          document.getElementById(bid).classList.add('landed'); synth.keyTick();
+          impactShake(); await sleep(215, id);
+        }
+        await sleep(520, id);
+
+        synth.impactBoom(); battleOrb.setState('solving');
+        document.getElementById('kernusCube').classList.add('slam');
+        impactShake();
+        fireWave(document.getElementById('cinemaShell'), { type: 'center', palette: 'colorful', duration: 920, origin: { x: 0.5, y: 0.45 } });
+        document.querySelectorAll('.heavy-block').forEach(b => b.classList.add('blasted'));
+        await sleep(680, id);
+
+        // Detective Bot glides in beside the spacious spec pills with comfortable reading pace!
+        showBot(true); bot.setAccessory('detective'); bot.setMood('proud'); bot.hop();
+        moveBot('77%', '54%'); setCamera('53%', '52%', 1.32);
+        await sleep(360, id);
+        for (const pid of ['ms1','ms2','ms3','ms4','ms5']) {
+          const el = document.getElementById(pid); el.classList.add('magnified'); synth.keyTick();
+          await sleep(560, id); el.classList.remove('magnified');
+        }
+        setCamera('50%', '46%', 1);
+        await sleep(680, id);
+        bot.setAccessory(null); showBot(false);
+
+        // Scene 5: Isolated docker-compose.yml -> Warp Dive -> THE ONE Epic Low-Level Nodes Stage -> Gooey 1->8 -> Notifications!
+        arena.classList.remove('open'); bgShader.setMood('midnight');
+        await kineticWrite(T('k7aSub'), T('k7aA'), T('k7aB'), '#38bdf8', 1300, id);
+
+        setCamera('50%', '38%', 1.1);
+        const cWin = document.getElementById('composeWin');
+        const cCode = document.getElementById('composeCode');
+        cCode.dataset.base =
+`<span class="cl"><span class="sk">services</span>:</span><span class="cl">  <span class="sk">postgres</span>:</span><span class="cl">    <span class="sk">image</span>: <span class="ss">postgres:16</span></span><span class="cl">    <span class="sk">labels</span>:</span>`;
+        cCode.innerHTML = cCode.dataset.base;
+        cWin.classList.add('open');
+        await sleep(300, id);
+        await typeComposeLine('      - ', '"kernus.down=true"', id);
+        await sleep(220, id);
+        await typeComposeLine('      - ', '"kernus.down.grace=30s"', id);
+        await sleep(400, id);
+
+        // Warp Dive -> Under the Hood Nodes (ONLY ONCE in the film!)
+        const rig = document.getElementById('cameraRig'), warp = document.getElementById('warpOverlay');
+        warp.classList.add('go'); rig.classList.add('whip'); synth.waveWhoosh();
+        cWin.classList.remove('open'); bgShader.setMood('lowlevel');
+        await sleep(380, id);
+        warp.classList.remove('go'); rig.classList.remove('whip');
+        setCamera('50%', '45%', 1);
+        await kineticWrite(T('k7bSub'), T('k7bA'), T('k7bB'), '#34d399', 1350, id);
+
+        const pipe = document.getElementById('nodePipeline');
+        pipe.classList.add('open'); await sleep(60, id); layoutNodeWires();
+
+        setCamera('20%', '46%', 1.42);
+        document.getElementById('nodeDocker').classList.add('active-red');
+        document.getElementById('chipEventOom').classList.add('hit-red');
+        document.getElementById('chipEventDie').classList.add('hit-red');
+        synth.pulsePing(); await sleep(460, id);
+
+        document.getElementById('wireDockerOrb').classList.add('lit');
+        setCamera('50%', '44%', 1.46);
+        await animatePacket('wireDockerOrb', 'pktDockerOrb', 580, id);
+
+        document.getElementById('nodeOrb').classList.add('active-cyan');
+        rulesOrb.setState('working');
+        document.getElementById('orbStatusLabel').textContent = 'Evaluating kernus.yaml…';
+        await sleep(440, id);
+
+        rulesOrb.setState('solving');
+        document.getElementById('nodeOrb').classList.remove('active-cyan');
+        document.getElementById('nodeOrb').classList.add('active-green');
+        document.getElementById('chipRuleOom').classList.add('hit');
+        document.getElementById('chipRuleDown').classList.add('hit');
+        document.getElementById('orbStatusLabel').textContent = 'Rule matched → Dispatch';
+        fireWave(document.getElementById('nodeOrb'), { type: 'center', palette: 'green', duration: 820, origin: { x: 0.5, y: 0.44 } });
+        await sleep(600, id);
+
+        setCamera('82%', '44%', 1.38);
+        document.getElementById('wireOrbSqlite').classList.add('lit-green');
+        document.getElementById('wireOrbNotify').classList.add('lit-green');
+        await Promise.all([
+          animatePacket('wireOrbSqlite', 'pktOrbSqlite', 600, id),
+          animatePacket('wireOrbNotify', 'pktOrbNotify', 600, id)
+        ]);
+        document.getElementById('nodeSqlite').classList.add('active-green');
+        document.getElementById('sqliteStatus').textContent = '100 lines frozen ✓';
+        document.getElementById('nodeNotify').classList.add('active-green');
+        document.getElementById('chipChSlack').classList.add('hit');
+        document.getElementById('chipChWa').classList.add('hit');
+        document.getElementById('chipChTg').classList.add('hit');
+        await sleep(480, id);
+
+        pipe.classList.remove('open'); setCamera('50%', '45%', 1);
+        const goo = document.getElementById('gooeyStage');
+        goo.classList.add('open'); await sleep(100, id);
+        document.getElementById('gooCore').classList.add('drop'); synth.pulsePing();
+        await sleep(340, id);
+        document.getElementById('gooCore').classList.add('split');
+        goo.classList.add('split-on');
+        document.querySelectorAll('.goo-sat').forEach(s => s.classList.add('fly'));
+        synth.wow(); await sleep(820, id);
+
+        moveNotifStack('56%', '14%');
+        pushNotif('whatsapp', 'WhatsApp', 'postgres (exit 0)', 'kernus.down=true · alerta disparado');
+        await sleep(460, id);
+        pushNotif('telegram', 'Telegram', '100 lines archived', 'Saved in kernus.db (AES-256)');
+        await sleep(1250, id);
+
+        // ============================================================
+        // BLOCK 3: THE PRODUCT IN YOUR HANDS (Slack -> TUI -> Web UI -> End-Card)
+        // ============================================================
+
+        // Scene 7: Mini Slack Setup -> Vertical DistortionWave Receipt
+        goo.classList.remove('open'); clearNotifs(); bgShader.setMood('midnight');
+        await kineticWrite(T('k8Sub'), T('k8A'), T('k8B'), '#f472b6', 1300, id);
+
+        const mWin = document.getElementById('miniNotifWin');
+        mWin.classList.add('open'); moveNotifStack('50%', '20%');
+        await sleep(300, id);
+
+        const pPos = stagePosOf(document.getElementById('mProvider'), 0.5, 0.5);
+        moveCursor(pPos.x, pPos.y); await sleep(440, id); await clickCursor(id);
+        document.getElementById('mDrop').classList.add('open'); await sleep(240, id);
+        const sPos = stagePosOf(document.getElementById('optSlack'), 0.5, 0.5);
+        moveCursor(sPos.x, sPos.y); await sleep(380, id);
+        document.getElementById('optSlack').classList.add('hi'); await clickCursor(id);
+        document.getElementById('mDrop').classList.remove('open');
+        document.getElementById('mProvider').innerHTML = '<span>Slack Incoming Webhook</span><span style="color:#f472b6;">✓</span>';
+
+        const nPos = stagePosOf(document.getElementById('mName'), 0.4, 0.5);
+        moveCursor(nPos.x, nPos.y); await sleep(300, id); await clickCursor(id); await typeInto('mName', 'ops-slack', id);
+        const tPos = stagePosOf(document.getElementById('mTarget'), 0.4, 0.5);
+        moveCursor(tPos.x, tPos.y); await sleep(300, id); await clickCursor(id); await typeInto('mTarget', 'https://hooks.slack.com/services/T00/B00/XXXX', id);
+        const sendPos = stagePosOf(document.getElementById('mSendBtn'), 0.5, 0.5);
+        moveCursor(sendPos.x, sendPos.y); await sleep(380, id);
+        document.getElementById('mSendBtn').classList.add('pressed'); await clickCursor(id);
+        document.getElementById('mSendBtn').classList.remove('pressed');
+        document.getElementById('ghostCursor').classList.remove('visible');
+
+        await fireWave(mWin, {
+          type: 'vertical', palette: 'colorful', duration: 800,
+          onMidpoint: () => {
+            document.getElementById('miniFormView').style.display = 'none';
+            document.getElementById('miniReceiptView').style.display = 'block';
+          }
+        });
+        pushNotif('slack', 'Slack · #ops-slack', 'Test alert delivered', 'Webhook ops-slack verified (142ms)');
+        await sleep(1250, id);
+
+        // Scene 8: Terminal TUI (`kernus see`) -> Paused CLI/TUI Highlight -> Live Web UI!
+        mWin.classList.remove('open'); clearNotifs();
+        bgShader.setMood('finale'); setCamera('50%', '45%', 1);
+        await kineticWrite(T('k9Sub'), T('k9A'), T('k9B'), '#38bdf8', 1350, id);
+
+        setCamera('50%', '38%', 1.03);
+        const tuiWin = document.getElementById('tuiWin');
+        const promptEl = document.getElementById('tuiCliPrompt');
+        document.getElementById('tuiBarTitle').textContent = 'terminal — bash';
+        document.getElementById('tuiModeBadge').textContent = 'CLI';
+        promptEl.innerHTML = '<span class="sc">alex@prod-vps-01:~$ </span><span id="typedCmd"></span><span class="kin-caret" style="width:6px;height:13px;"></span>';
+        tuiWin.classList.add('open');
+        await sleep(340, id);
+
+        const cmdStr = 'kernus see';
+        const typedCmd = document.getElementById('typedCmd');
+        for (let i = 0; i < cmdStr.length; i++) { if (id !== runID) throw new Error('abort'); typedCmd.textContent += cmdStr[i]; synth.keyTick(); await sleep(72, id); }
+        await sleep(300, id);
+
+        await fireWave(tuiWin, {
+          type: 'horizontal', palette: 'ocean', duration: 780,
+          onMidpoint: () => {
+            document.getElementById('tuiBarTitle').textContent = 'kernus see — interactive TUI';
+            document.getElementById('tuiModeBadge').textContent = 'TUI';
+            promptEl.style.display = 'none';
+            document.getElementById('tuiRealView').style.display = 'block';
+          }
+        });
+        showBot(true); moveBot('90%', '72%'); bot.setMood('amazed'); bot.hop(); synth.wow();
+        document.getElementById('tuiCallout').classList.add('open');
+        await sleep(2200, id);
+        document.getElementById('tuiCallout').classList.remove('open');
+
+        const frame = document.getElementById('liveWebFrame');
+        if (!frame.src) frame.src = '/';
+        await fireWave(tuiWin, {
+          type: 'horizontal', palette: 'colorful', duration: 840,
+          onMidpoint: () => {
+            document.getElementById('tuiBarTitle').textContent = 'http://localhost:8080 — Kernus Web UI (LIVE)';
+            document.getElementById('tuiModeBadge').textContent = 'WEB UI';
+            document.getElementById('tuiRealView').style.display = 'none';
+            document.getElementById('liveWebView').style.display = 'block';
+          }
+        });
+        bot.setMood('proud'); bot.hop();
+        await sleep(2200, id);
+
+        // CLEAN CINEMATIC END-CARD
+        tuiWin.classList.remove('open');
+        setCamera('50%', '50%', 1);
+        moveBot('50%', '30%'); bot.setMood('proud'); bot.hop();
+        document.getElementById('finaleCard').classList.add('open');
+        document.body.classList.remove('cinema-locked');
+      } catch {
+        document.body.classList.remove('cinema-locked');
+      } finally {
+        running = false;
+      }
+    }
+
+    // =========================================================================
+    // NATIVE 60FPS MP4 EXPORTER (Region-cropped strictly to 16:9 .cinema-shell + Synth Audio!)
+    // =========================================================================
+    let activeRecorder = null, recTimer = null;
+
+    function pickBestMime() {
+      const candidates = [
+        'video/mp4;codecs=avc1.640028,mp4a.40.2', // H.264 High Profile (razor sharp!)
+        'video/mp4;codecs=avc1.4d002a,mp4a.40.2', // H.264 Main Profile
+        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+        'video/mp4',
+        'video/webm;codecs=vp9,opus',
+        'video/webm'
+      ];
+      for (const m of candidates) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
+      }
+      return '';
+    }
+
+    async function exportMP4() {
+      const btn = document.getElementById('btnExportMP4');
+      if (activeRecorder && activeRecorder.state === 'recording') {
+        activeRecorder.stop();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        alert(lang === 'pt' ? 'Seu navegador não suporta captura de vídeo. Use Chrome ou Edge.' : 'Your browser does not support video capture. Use Chrome or Edge.');
+        return;
+      }
+
+      synth.unlock();
+      let displayStream = null;
+      try {
+        displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 60 },
+          audio: true, // Hardware-synced tab audio clock!
+          preferCurrentTab: true,
+          selfBrowserSurface: 'include',
+          surfaceSwitching: 'exclude',
+          systemAudio: 'include'
+        });
+      } catch {
+        return;
+      }
+
+      const hiddenVid = document.createElement('video');
+      hiddenVid.srcObject = displayStream;
+      hiddenVid.muted = true;
+      hiddenVid.playsInline = true;
+      await hiddenVid.play();
+      await new Promise((res) => {
+        if (hiddenVid.videoWidth > 0) return res();
+        hiddenVid.onloadedmetadata = res;
+      });
+
+      // Exact native even dimensions of .cinema-shell (zero blurry upscaling, H.264-safe!)
+      const shellEl = document.getElementById('cinemaShell');
+      const initRect = shellEl.getBoundingClientRect();
+      const vw0 = hiddenVid.videoWidth || 1920;
+      const vh0 = hiddenVid.videoHeight || 1080;
+      const even = (n) => Math.max(16, Math.floor(n / 2) * 2);
+      const outW = even(Math.min(1920, initRect.width * (vw0 / Math.max(1, window.innerWidth))));
+      const outH = even(Math.min(1080, initRect.height * (vh0 / Math.max(1, window.innerHeight))));
+
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = outW;
+      outCanvas.height = outH;
+      const outCtx = outCanvas.getContext('2d', { alpha: false });
+      outCtx.imageSmoothingEnabled = true;
+      outCtx.imageSmoothingQuality = 'high';
+
+      let relayActive = true;
+      function drawNow() {
+        if (!relayActive) return;
+        const vw = hiddenVid.videoWidth || vw0;
+        const vh = hiddenVid.videoHeight || vh0;
+        const r = shellEl.getBoundingClientRect();
+        const scaleX = vw / Math.max(1, window.innerWidth);
+        const scaleY = vh / Math.max(1, window.innerHeight);
+        const sx = Math.max(0, Math.round(r.left * scaleX));
+        const sy = Math.max(0, Math.round(r.top * scaleY));
+        const sw = Math.min(vw - sx, Math.max(16, Math.round(r.width * scaleX)));
+        const sh = Math.min(vh - sy, Math.max(16, Math.round(r.height * scaleY)));
+        outCtx.drawImage(hiddenVid, sx, sy, sw, sh, 0, 0, outW, outH);
+        if (typeof hiddenVid.requestVideoFrameCallback === 'function') {
+          hiddenVid.requestVideoFrameCallback(drawNow);
+        } else {
+          requestAnimationFrame(drawNow);
+        }
+      }
+      drawNow();
+
+      const canvasStream = outCanvas.captureStream(60);
+      const tracks = [...canvasStream.getVideoTracks()];
+
+      // Prefer hardware-synced tab audio; otherwise use continuous-clock synth bus
+      const tabAudioTracks = displayStream.getAudioTracks();
+      if (tabAudioTracks.length > 0) {
+        tracks.push(...tabAudioTracks);
+      } else {
+        synth.startRecordingClock();
+        const audioStream = synth.getAudioStream();
+        if (audioStream) tracks.push(...audioStream.getAudioTracks());
+      }
+      const combined = new MediaStream(tracks);
+
+      const mimeType = pickBestMime();
+      const isMP4 = mimeType.startsWith('video/mp4');
+      const chunks = [];
+      const rec = new MediaRecorder(combined, {
+        ...(mimeType ? { mimeType } : {}),
+        videoBitsPerSecond: 24_000_000, // 24 Mbps razor-sharp crisp text & shaders!
+        audioBitsPerSecond: 256_000
+      });
+      activeRecorder = rec;
+
+      const startedAt = Date.now();
+      btn.classList.add('rec-live');
+      recTimer = setInterval(() => {
+        const s = Math.floor((Date.now() - startedAt) / 1000);
+        btn.innerHTML = `<span class="rec-dot"></span> REC ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      }, 250);
+
+      rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      rec.onstop = () => {
+        relayActive = false;
+        synth.stopRecordingClock();
+        clearInterval(recTimer);
+        btn.classList.remove('rec-live');
+        btn.textContent = '⏺ Export MP4';
+        displayStream.getTracks().forEach(t => t.stop());
+        canvasStream.getTracks().forEach(t => t.stop());
+        hiddenVid.srcObject = null;
+        activeRecorder = null;
+
+        const blob = new Blob(chunks, { type: mimeType || 'video/mp4' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `kernus-launch-16x9-${lang}.${isMP4 ? 'mp4' : 'webm'}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      };
+
+      // Start recorder and wait 250ms for both video + audio clocks to lock before Act 1 begins!
+      rec.start(200);
+      await new Promise(r => setTimeout(r, 250));
+      await playStory();
+      if (activeRecorder && activeRecorder.state === 'recording') {
+        await new Promise(r => setTimeout(r, 2000));
+        if (activeRecorder && activeRecorder.state === 'recording') activeRecorder.stop();
+      }
+    }
+
+    applyLangUI();
+    document.getElementById('btnStart').addEventListener('click', playStory);
+    document.getElementById('btnExportMP4').addEventListener('click', exportMP4);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && running) {
+        runID++; running = false;
+        document.body.classList.remove('cinema-locked');
+        resetAllStages();
+        moveBot('50%', '30%'); bot.setMood('proud');
+        document.getElementById('finaleCard').classList.add('open');
+      }
+    });
+  </script>
+</body>
+</html>

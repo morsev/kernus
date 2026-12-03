@@ -1,0 +1,108 @@
+# Kernus Open Source Configuration Example
+# Environment variables like ${RESEND_API_KEY} are automatically expanded.
+
+host: prod-vps-01
+interval: 15s
+
+web:
+  enabled: true
+  addr: ":8080"
+
+storage:
+  path: "/data/kernus.db"
+  retention_days: 30
+
+docker:
+  host: ""                  # empty = default local Docker socket
+  all_containers: false     # false = running containers only (recommended)
+  name_prefixes: []         # optional: only monitor containers starting with these prefixes
+  exclude: ["kernus"]       # exclude Kernus itself
+
+rules:
+  on_crash: true
+  on_oom: true
+  on_unhealthy: true
+  on_restart_loop:
+    enabled: true
+    threshold: 3
+    window: 10m
+  cpu_percent:
+    enabled: true
+    threshold: 85
+    for: 2m
+  memory_percent:
+    enabled: true
+    threshold: 90
+    for: 2m
+  host_disk_percent:
+    enabled: true
+    threshold: 85
+    for: 1m
+  cooldown: 15m
+  notify_recovery: true
+  # Tip: you can configure per-container behavior using Docker labels:
+  #   kernus.down=true             # alert even on clean_stop (exit 0) or removal
+  #   kernus.down.grace=30s        # wait before alerting on down (avoids redeploy noise)
+  #   kernus.ignore=true           # exclude this container from monitoring
+  #   kernus.cpu.threshold=95      # custom CPU threshold (%)
+  #   kernus.memory.threshold=95   # custom Memory threshold (%)
+  #   kernus.severity=critical     # override alert severity
+
+notifiers:
+  - name: email-resend
+    type: resend
+    enabled: false
+    api_key: "${RESEND_API_KEY}"
+    from: "Kernus Alerts <alerts@yourdomain.com>"
+    to: ["ops@yourdomain.com"]
+
+  - name: email-smtp
+    type: smtp
+    enabled: false
+    host: "smtp.gmail.com"
+    port: 587
+    username: "${SMTP_USER}"
+    password: "${SMTP_PASS}"
+    from: "alerts@yourdomain.com"
+    to: ["ops@yourdomain.com"]
+    tls_mode: "starttls"    # starttls | tls | none
+
+  - name: whatsapp-meta
+    type: whatsapp_cloud
+    enabled: false
+    phone_number_id: "${WA_PHONE_NUMBER_ID}"
+    access_token: "${WA_ACCESS_TOKEN}"
+    to: ["5511999999999"]
+    template_name: "kernus_container_alert"
+    template_lang: "pt_BR"
+    use_text_mode: false
+
+  - name: twilio-whatsapp
+    type: twilio
+    enabled: false
+    account_sid: "${TWILIO_ACCOUNT_SID}"
+    auth_token: "${TWILIO_AUTH_TOKEN}"
+    from: "whatsapp:+14155238886"
+    to: ["whatsapp:+5511999999999"]
+
+  - name: telegram-ops
+    type: telegram
+    enabled: false
+    bot_token: "${TELEGRAM_BOT_TOKEN}"
+    chat_id: "${TELEGRAM_CHAT_ID}"
+
+  - name: discord-ops
+    type: discord
+    enabled: false
+    webhook_url: "${DISCORD_WEBHOOK_URL}"
+
+  - name: slack-ops
+    type: slack
+    enabled: false
+    webhook_url: "${SLACK_WEBHOOK_URL}"
+
+  - name: n8n-webhook
+    type: webhook
+    enabled: false
+    url: "https://n8n.yourdomain.com/webhook/kernus"
+    secret: "${WEBHOOK_SECRET}"

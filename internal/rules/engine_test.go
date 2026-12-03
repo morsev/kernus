@@ -1,0 +1,135 @@
+package rules
+
+import (
+	"testing"
+	"time"
+
+	"github.com/morsev/kernus/internal/agent"
+	"github.com/morsev/kernus/internal/config"
+	"github.com/morsev/kernus/internal/metrics"
+)
+
+func TestEngineOOMAndRecoveryAndForWindow(t *testing.T) {
+	cfg := config.Default().Rules
+	cfg.CPUPercent.Threshold = 80
+	cfg.CPUPercent.For = config.Duration(30 * time.Second)
+	cfg.Cooldown = config.Duration(5 * time.Minute)
+	cfg.NotifyRecovery = true
+
+	eng := NewEngine("vps-01", cfg)
+	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	c1 := agent.ContainerMetric{ID: "c1", Name: "api", Status: "running", Health: "healthy", CPUPercent: 92, MemoryUsed: 100, MemoryLimit: 1000}
+
+	// First cycle: starts CPU breach timer, no alert yet.
+	if alerts := eng.Evaluate(t0, []agent.ContainerMetric{c1}, nil, nil); len(alerts) != 0 {
+		t.Fatalf("expected 0 alerts before `for` window, got %d", len(alerts))
+	}
+
+	// After 35s sustained high CPU: fires high_cpu alert.
+	alerts := eng.Evaluate(t0.Add(35*time.Second), []agent.ContainerMetric{c1}, nil, nil)
+	if len(alerts) != 1 || alerts[0].EventType != "high_cpu" {
+		t.Fatalf("expected high_cpu alert, got %+v", alerts)
+	}
+
+	// CPU returns to normal: fires recovery alert.
+	c1.CPUPercent = 10
+	alerts = eng.Evaluate(t0.Add(50*time.Second), []agent.ContainerMetric{c1}, nil, nil)
+	if len(alerts) != 1 || alerts[0].EventType != "recovered" {
+		t.Fatalf("expected recovered alert, got %+v", alerts)
+	}
+
+	// Container disappears with EventWatcher OOM capture (after 3 empty cycles if list becomes empty,
+	// or immediately if another container remains).
+	c2 := agent.ContainerMetric{ID: "c2", Name: "db", Status: "running", Health: "healthy"}
+	_ = eng.Evaluate(t0.Add(60*time.Second), []agent.ContainerMetric{c1, c2}, nil, nil)
+
+	drainer := func(id string) *agent.CapturedExit {
+		if id == "c1" {
+			return &agent.CapturedExit{
+				ContainerID: "c1", ContainerName: "api",
+				ExitCode: 137, OOMKilled: true, ExitReason: "oom_killed",
+				LogLines: []string{"fatal error: runtime: out of memory"},
+			}
+		}
+		return nil
+	}
+	alerts = eng.Evaluate(t0.Add(75*time.Second), []agent.ContainerMetric{c2}, drainer, nil)
+	if len(alerts) != 1 || alerts[0].EventType != "oom_kill" || !alerts[0].OOMKilled {
+		t.Fatalf("expected oom_kill alert from EventWatcher, got %+v", alerts)
+	}
+}
+
+func TestEngineLabelOverrideAndHostDisk(t *testing.T) {
+	cfg := config.Default().Rules
+	cfg.CPUPercent.Threshold = 80
+	cfg.CPUPercent.For = 0
+	cfg.HostDiskPercent.Enabled = true
+	cfg.HostDiskPercent.Threshold = 85
+	cfg.HostDiskPercent.For = 0
+	cfg.NotifyRecovery = true
+
+	eng := NewEngine("vps-02", cfg)
+	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	// Container with CPU 90% would normally trigger 80%, but label raises threshold to 95%.
+	c := agent.ContainerMetric{
+		ID: "c-lbl", Name: "ml", Status: "running", CPUPercent: 90,
+		Labels: map[string]string{"kernus.cpu.threshold": "95"},
+	}
+	if alerts := eng.Evaluate(t0, []agent.ContainerMetric{c}, nil, nil); len(alerts) != 0 {
+		t.Fatalf("expected label override to suppress CPU alert, got %+v", alerts)
+	}
+
+	// Host disk at 90% triggers host_disk alert, then recovery at 50%.
+	alerts := eng.EvaluateHost(t0, &metrics.Snapshot{DiskUsed: 90, DiskTotal: 100})
+	if len(alerts) != 1 || alerts[0].EventType != "host_disk" {
+		t.Fatalf("expected host_disk alert, got %+v", alerts)
+	}
+	alerts = eng.EvaluateHost(t0.Add(time.Minute), &metrics.Snapshot{DiskUsed: 50, DiskTotal: 100})
+	if len(alerts) != 1 || alerts[0].EventType != "recovered" {
+		t.Fatalf("expected host disk recovery alert, got %+v", alerts)
+	}
+}
+
+func TestEngineKernusDownLabelWithGraceAndRecovery(t *testing.T) {
+	cfg := config.Default().Rules
+	cfg.NotifyRecovery = true
+	eng := NewEngine("vps-03", cfg)
+	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	cCrit := agent.ContainerMetric{
+		ID: "pg-1", Name: "postgres", Status: "running",
+		Labels: map[string]string{
+			"kernus.down":       "true",
+			"kernus.down.grace": "30s",
+		},
+	}
+	cKeep := agent.ContainerMetric{ID: "nginx-1", Name: "nginx", Status: "running"}
+
+	_ = eng.Evaluate(t0, []agent.ContainerMetric{cCrit, cKeep}, nil, nil)
+
+	// postgres stops cleanly (exit 0) -> queued for 30s grace period, no immediate alert.
+	drainer := func(id string) *agent.CapturedExit {
+		if id == "pg-1" {
+			return &agent.CapturedExit{ContainerID: "pg-1", ContainerName: "postgres", ExitCode: 0, ExitReason: "clean_stop"}
+		}
+		return nil
+	}
+	if alerts := eng.Evaluate(t0.Add(10*time.Second), []agent.ContainerMetric{cKeep}, drainer, nil); len(alerts) != 0 {
+		t.Fatalf("expected grace period to hold alert, got %+v", alerts)
+	}
+
+	// After 35s still down -> fires container_down alert.
+	alerts := eng.Evaluate(t0.Add(45*time.Second), []agent.ContainerMetric{cKeep}, nil, nil)
+	if len(alerts) != 1 || alerts[0].EventType != "container_down" {
+		t.Fatalf("expected container_down after grace period, got %+v", alerts)
+	}
+
+	// New container with same name "postgres" comes back running -> fires recovered alert.
+	cCritNew := agent.ContainerMetric{ID: "pg-2", Name: "postgres", Status: "running", Labels: cCrit.Labels}
+	alerts = eng.Evaluate(t0.Add(60*time.Second), []agent.ContainerMetric{cCritNew, cKeep}, nil, nil)
+	if len(alerts) != 1 || alerts[0].EventType != "recovered" {
+		t.Fatalf("expected recovered alert when postgres returns, got %+v", alerts)
+	}
+}

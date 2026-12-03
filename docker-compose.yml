@@ -1,0 +1,19 @@
+services:
+  kernus:
+    image: ghcr.io/morsev/kernus:latest
+    container_name: kernus
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - KERNUS_DB_PATH=/data/kernus.db
+      # Optional: set a fixed key for encrypting UI-saved notification secrets
+      # - KERNUS_SECRET_KEY=change-me-to-a-long-random-string
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - kernus_data:/data
+      # Optional: mount a declarative config file for GitOps
+      # - ./kernus.yaml:/etc/kernus/kernus.yaml:ro
+
+volumes:
+  kernus_data:
