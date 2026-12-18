@@ -29,17 +29,26 @@ type CapturedExit struct {
 	CapturedAt    time.Time
 }
 
-// EventWatcher subscribes to Docker container die/oom events and captures exit context
-// (exit code + logs) immediately while the container still exists in the exited state.
+// ContainerEvent is emitted immediately when Docker reports a container lifecycle event,
+// allowing the monitor loop to advance the container's generation fencing token before slow polling completes.
+type ContainerEvent struct {
+	ContainerID string
+	Action      events.Action
+	Timestamp   time.Time
+}
+
+// EventWatcher subscribes to Docker container die/oom/start/restart events and streams
+// lifecycle notifications and captured exit context directly over channels to the monitor loop.
 //
 // Call Run in a goroutine. It reconnects automatically if the stream drops.
-// Call Drain(containerID) from the polling cycle to consume a captured exit.
 type EventWatcher struct {
 	cli *client.Client
 
-	mu      sync.Mutex
-	pending map[string]*CapturedExit // containerID → captured context
-	oomSeen map[string]struct{}       // containerIDs that had an oom event before die
+	oomMu   sync.Mutex
+	oomSeen map[string]struct{} // containerIDs that had an oom event before die
+
+	eventsCh chan ContainerEvent
+	exitsCh  chan *CapturedExit
 }
 
 // NewEventWatcher creates a watcher that connects to the same Docker host as the Collector.
@@ -61,9 +70,10 @@ func NewEventWatcher(dockerHost string) (*EventWatcher, error) {
 	}
 
 	return &EventWatcher{
-		cli:     cli,
-		pending: make(map[string]*CapturedExit),
-		oomSeen: make(map[string]struct{}),
+		cli:      cli,
+		oomSeen:  make(map[string]struct{}),
+		eventsCh: make(chan ContainerEvent, 128),
+		exitsCh:  make(chan *CapturedExit, 64),
 	}, nil
 }
 
@@ -72,13 +82,14 @@ func (w *EventWatcher) Close() error {
 	return w.cli.Close()
 }
 
-// Drain returns and removes the captured exit for a container ID, or nil if none.
-func (w *EventWatcher) Drain(containerID string) *CapturedExit {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	cap := w.pending[containerID]
-	delete(w.pending, containerID)
-	return cap
+// Events returns a channel of immediate container lifecycle events for fencing-token updates.
+func (w *EventWatcher) Events() <-chan ContainerEvent {
+	return w.eventsCh
+}
+
+// Exits returns a channel delivering full CapturedExit payloads directly to the evaluation loop.
+func (w *EventWatcher) Exits() <-chan *CapturedExit {
+	return w.exitsCh
 }
 
 // Run subscribes to Docker events and blocks until ctx is cancelled.
@@ -100,6 +111,8 @@ func (w *EventWatcher) watch(ctx context.Context) error {
 	f.Add("type", string(events.ContainerEventType))
 	f.Add("event", string(events.ActionDie))
 	f.Add("event", string(events.ActionOOM))
+	f.Add("event", string(events.ActionStart))
+	f.Add("event", string(events.ActionRestart))
 
 	msgCh, errCh := w.cli.Events(ctx, events.ListOptions{Filters: f})
 
@@ -112,13 +125,27 @@ func (w *EventWatcher) watch(ctx context.Context) error {
 		case msg := <-msgCh:
 			// OOM fires before die; mark it so the die handler can detect it.
 			if msg.Action == events.ActionOOM {
-				w.mu.Lock()
+				w.oomMu.Lock()
 				w.oomSeen[msg.Actor.ID] = struct{}{}
-				w.mu.Unlock()
+				w.oomMu.Unlock()
 				continue
 			}
-			// die event — capture in a goroutine so we don't block the event stream.
-			go w.handleDie(ctx, msg)
+
+			ev := ContainerEvent{
+				ContainerID: msg.Actor.ID,
+				Action:      msg.Action,
+				Timestamp:   time.Unix(0, msg.TimeNano).UTC(),
+			}
+			select {
+			case w.eventsCh <- ev:
+			case <-ctx.Done():
+				return nil
+			}
+
+			if msg.Action == events.ActionDie {
+				// die event — capture logs & inspect in a goroutine so we don't block the event stream.
+				go w.handleDie(ctx, msg)
+			}
 		}
 	}
 }
@@ -135,10 +162,10 @@ func (w *EventWatcher) handleDie(ctx context.Context, msg events.Message) {
 	}
 
 	// Check if an OOM event preceded this die.
-	w.mu.Lock()
+	w.oomMu.Lock()
 	_, oomKilled := w.oomSeen[containerID]
 	delete(w.oomSeen, containerID)
-	w.mu.Unlock()
+	w.oomMu.Unlock()
 
 	var exitCode int32
 	if ecStr, ok := msg.Actor.Attributes["exitCode"]; ok {
@@ -191,7 +218,8 @@ func (w *EventWatcher) handleDie(ctx context.Context, msg events.Message) {
 		CapturedAt:    time.Unix(0, msg.TimeNano),
 	}
 
-	w.mu.Lock()
-	w.pending[containerID] = cap
-	w.mu.Unlock()
+	select {
+	case w.exitsCh <- cap:
+	case <-ctx.Done():
+	}
 }

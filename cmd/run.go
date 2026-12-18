@@ -179,39 +179,70 @@ func runMonitorSession(
 		}
 	}
 
-	runCycle := func(cycleCtx context.Context) error {
-		now := time.Now().UTC()
-		hostSnap, _ := metrics.Collect()
-		dispatchAlerts(engine.EvaluateHost(now, hostSnap))
+	var eventsCh <-chan agent.ContainerEvent
+	var exitsCh <-chan *agent.CapturedExit
+	if watcher != nil {
+		eventsCh = watcher.Events()
+		exitsCh = watcher.Exits()
+	}
 
-		containers, err := collector.Collect(cycleCtx)
-		if err != nil {
+	containerGen := make(map[string]uint64)
+	pollCh := make(chan pollResult, 1)
+	pollInFlight := false
+
+	startPoll := func() {
+		if pollInFlight {
+			return
+		}
+		pollInFlight = true
+		startGen := make(map[string]uint64, len(containerGen))
+		for k, v := range containerGen {
+			startGen[k] = v
+		}
+		go func() {
+			now := time.Now().UTC()
+			hostSnap, _ := metrics.Collect()
+			containers, cErr := collector.Collect(ctx)
+			select {
+			case pollCh <- pollResult{
+				containers: containers,
+				hostSnap:   hostSnap,
+				startGen:   startGen,
+				err:        cErr,
+				now:        now,
+			}:
+			case <-ctx.Done():
+			}
+		}()
+	}
+
+	fetchLogs := func(containerID string, lines int) []string {
+		logs, lErr := collector.GetContainerLogs(ctx, containerID, lines)
+		if lErr != nil {
+			return nil
+		}
+		return logs
+	}
+
+	handlePollResult := func(res pollResult) error {
+		dispatchAlerts(engine.EvaluateHost(res.now, res.hostSnap))
+
+		if res.err != nil {
 			consecutiveErrors++
-			fmt.Printf("✗ collect error (%d/%d): %v\n", consecutiveErrors, maxCollectErrors, err)
+			fmt.Printf("✗ collect error (%d/%d): %v\n", consecutiveErrors, maxCollectErrors, res.err)
 			if consecutiveErrors >= maxCollectErrors {
-				return fmt.Errorf("reached %d consecutive collect errors: %w", consecutiveErrors, err)
+				return fmt.Errorf("reached %d consecutive collect errors: %w", consecutiveErrors, res.err)
 			}
 			return nil
 		}
 		consecutiveErrors = 0
 
+		fresh := filterStaleContainers(res.containers, res.startGen, containerGen)
 		if webSrv != nil {
-			webSrv.UpdateLiveState(containers, hostSnap)
+			webSrv.UpdateLiveState(fresh, res.hostSnap)
 		}
 
-		var drainer rules.ExitDrainer
-		if watcher != nil {
-			drainer = watcher.Drain
-		}
-		fetchLogs := func(containerID string, lines int) []string {
-			logs, lErr := collector.GetContainerLogs(cycleCtx, containerID, lines)
-			if lErr != nil {
-				return nil
-			}
-			return logs
-		}
-
-		dispatchAlerts(engine.Evaluate(now, containers, drainer, fetchLogs))
+		dispatchAlerts(engine.Evaluate(res.now, fresh, nil, fetchLogs))
 
 		if time.Since(lastPrune) >= 6*time.Hour {
 			_ = st.PruneOldIncidents(cfg.Storage.RetentionDays)
@@ -227,9 +258,7 @@ func runMonitorSession(
 		return nil
 	}
 
-	if err := runCycle(ctx); err != nil {
-		return err
-	}
+	startPoll()
 
 	ticker := time.NewTicker(cfg.Interval.Std())
 	defer ticker.Stop()
@@ -238,12 +267,44 @@ func runMonitorSession(
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-ticker.C:
-			if err := runCycle(ctx); err != nil {
+		case ev := <-eventsCh:
+			containerGen[ev.ContainerID]++
+		case cap := <-exitsCh:
+			if cap != nil {
+				containerGen[cap.ContainerID]++
+				dispatchAlerts(engine.HandleCapturedExit(time.Now().UTC(), cap))
+			}
+		case res := <-pollCh:
+			pollInFlight = false
+			if err := handlePollResult(res); err != nil {
 				return err
 			}
+		case <-ticker.C:
+			startPoll()
 		}
 	}
+}
+
+type pollResult struct {
+	containers []agent.ContainerMetric
+	hostSnap   *metrics.Snapshot
+	startGen   map[string]uint64
+	err        error
+	now        time.Time
+}
+
+func filterStaleContainers(containers []agent.ContainerMetric, startGen, currentGen map[string]uint64) []agent.ContainerMetric {
+	if len(containers) == 0 {
+		return containers
+	}
+	out := make([]agent.ContainerMetric, 0, len(containers))
+	for _, c := range containers {
+		if currentGen[c.ID] != startGen[c.ID] {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 func init() {
