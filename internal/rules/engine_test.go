@@ -7,6 +7,7 @@ import (
 	"github.com/morsev/kernus/internal/agent"
 	"github.com/morsev/kernus/internal/config"
 	"github.com/morsev/kernus/internal/metrics"
+	"github.com/morsev/kernus/internal/wal"
 )
 
 func TestEngineOOMAndRecoveryAndForWindow(t *testing.T) {
@@ -131,5 +132,71 @@ func TestEngineKernusDownLabelWithGraceAndRecovery(t *testing.T) {
 	alerts = eng.Evaluate(t0.Add(60*time.Second), []agent.ContainerMetric{cCritNew, cKeep}, nil, nil)
 	if len(alerts) != 1 || alerts[0].EventType != "recovered" {
 		t.Fatalf("expected recovered alert when postgres returns, got %+v", alerts)
+	}
+}
+
+func TestEngineWALPreservesCooldownAndBreachAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	w1, err := wal.Open(dir)
+	if err != nil {
+		t.Fatalf("wal.Open: %v", err)
+	}
+
+	cfg := config.Default().Rules
+	cfg.CPUPercent.Threshold = 80
+	cfg.CPUPercent.For = config.Duration(30 * time.Second)
+	cfg.Cooldown = config.Duration(10 * time.Minute)
+	cfg.NotifyRecovery = true
+
+	eng1 := NewEngine("vps-wal", cfg)
+	eng1.SetWAL(w1)
+
+	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	c1 := agent.ContainerMetric{ID: "c1", Name: "api", Status: "running", CPUPercent: 95}
+	c2 := agent.ContainerMetric{ID: "c2", Name: "worker", Status: "running", CPUPercent: 90}
+
+	// Start CPU breach for c1 and c2; c1 fires after 35s, c2 is still at 15s (mid-window).
+	if alerts := eng1.Evaluate(t0, []agent.ContainerMetric{c1}, nil, nil); len(alerts) != 0 {
+		t.Fatalf("expected 0 alerts at t0, got %d", len(alerts))
+	}
+	alerts := eng1.Evaluate(t0.Add(35*time.Second), []agent.ContainerMetric{c1, c2}, nil, nil)
+	if len(alerts) != 1 || alerts[0].ContainerID != "c1" || alerts[0].IdempotencyKey == "" {
+		t.Fatalf("expected c1 high_cpu with IdempotencyKey, got %+v", alerts)
+	}
+
+	// Simulate abrupt restart at t0+50s: close w1, open w2, replay pending records into a fresh Engine.
+	if err := w1.Close(); err != nil {
+		t.Fatalf("w1.Close: %v", err)
+	}
+	w2, err := wal.Open(dir)
+	if err != nil {
+		t.Fatalf("wal.Open 2: %v", err)
+	}
+	defer w2.Close()
+
+	eng2 := NewEngine("vps-wal", cfg)
+	restartAt := t0.Add(50 * time.Second)
+	if err := w2.ReplayPending(func(rec wal.Record) error {
+		return eng2.ApplyWALRecord(rec, restartAt)
+	}); err != nil {
+		t.Fatalf("ReplayPending: %v", err)
+	}
+	eng2.SetWAL(w2)
+
+	// At t0+65s (30s since c2 started breaching at t0+35s):
+	// - c1 is STILL in 10m cooldown -> MUST NOT fire duplicate alert!
+	// - c2 completes its 30s `for` window -> MUST fire high_cpu!
+	alerts = eng2.Evaluate(t0.Add(65*time.Second), []agent.ContainerMetric{c1, c2}, nil, nil)
+	if len(alerts) != 1 || alerts[0].ContainerID != "c2" || alerts[0].EventType != "high_cpu" {
+		t.Fatalf("expected only c2 high_cpu after restart, got %+v", alerts)
+	}
+
+	// Snapshot export/restore prunes expired cooldowns while preserving active breach start.
+	snap := eng2.ExportSnapshot()
+	eng3 := NewEngine("vps-wal", cfg)
+	eng3.RestoreSnapshot(snap, t0.Add(20*time.Minute))
+	alerts = eng3.Evaluate(t0.Add(20*time.Minute), []agent.ContainerMetric{c1}, nil, nil)
+	if len(alerts) != 1 || alerts[0].ContainerID != "c1" || alerts[0].EventType != "high_cpu" {
+		t.Fatalf("expected c1 alert after cooldown expired with active breach, got %+v", alerts)
 	}
 }
