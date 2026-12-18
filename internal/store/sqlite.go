@@ -115,6 +115,7 @@ func (s *Store) migrate() error {
 
 	CREATE TABLE IF NOT EXISTS incidents (
 		id TEXT PRIMARY KEY,
+		idempotency_key TEXT NOT NULL DEFAULT '',
 		container_id TEXT NOT NULL,
 		container_name TEXT NOT NULL,
 		host_name TEXT NOT NULL,
@@ -159,12 +160,52 @@ func (s *Store) migrate() error {
 		value_json TEXT NOT NULL,
 		updated_at DATETIME NOT NULL
 	);
+
+	CREATE TABLE IF NOT EXISTS engine_state (
+		key TEXT PRIMARY KEY,
+		state_json TEXT NOT NULL,
+		updated_at DATETIME NOT NULL
+	);
+
+	CREATE TABLE IF NOT EXISTS wal_reconciliations (
+		segment_hash TEXT PRIMARY KEY,
+		segment_name TEXT NOT NULL,
+		reconciled_at DATETIME NOT NULL
+	);
 	`
 	_, err := s.db.Exec(schema)
 	if err != nil {
 		return fmt.Errorf("sqlite migrate: %w", err)
 	}
+	if err := s.ensureColumn("incidents", "idempotency_key", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return fmt.Errorf("sqlite migrate idempotency_key: %w", err)
+	}
+	if _, err := s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_incidents_idempotency ON incidents(idempotency_key) WHERE idempotency_key != ''`); err != nil {
+		return fmt.Errorf("sqlite migrate idempotency index: %w", err)
+	}
 	return nil
+}
+
+func (s *Store) ensureColumn(table, column, colDef string) error {
+	rows, err := s.db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == column {
+			return nil
+		}
+	}
+	_, err = s.db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, colDef))
+	return err
 }
 
 func newID() string {
@@ -173,7 +214,12 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-func (s *Store) SaveIncident(alert rules.Alert) (string, error) {
+type sqlExecer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+func saveIncidentWith(q sqlExecer, alert rules.Alert) (string, error) {
 	id := alert.ID
 	if id == "" {
 		id = newID()
@@ -191,20 +237,105 @@ func (s *Store) SaveIncident(alert rules.Alert) (string, error) {
 		ts = time.Now().UTC()
 	}
 
-	_, err = s.db.Exec(`
+	res, err := q.Exec(`
 		INSERT INTO incidents (
-			id, container_id, container_name, host_name, event_type, severity,
+			id, idempotency_key, container_id, container_name, host_name, event_type, severity,
 			exit_code, exit_reason, oom_killed, summary, log_lines_json,
 			cpu_percent, memory_used, memory_limit, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, alert.ContainerID, alert.ContainerName, alert.HostName, alert.EventType, alert.Severity,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(idempotency_key) WHERE idempotency_key != '' DO NOTHING`,
+		id, alert.IdempotencyKey, alert.ContainerID, alert.ContainerName, alert.HostName, alert.EventType, alert.Severity,
 		alert.ExitCode, alert.ExitReason, oom, alert.Summary, string(logsJSON),
 		alert.CPUPercent, int64(alert.MemoryUsed), int64(alert.MemoryLimit), ts.UTC(),
 	)
 	if err != nil {
 		return "", fmt.Errorf("save incident: %w", err)
 	}
+	if alert.IdempotencyKey != "" {
+		if affected, _ := res.RowsAffected(); affected == 0 {
+			var existingID string
+			if err := q.QueryRow(`SELECT id FROM incidents WHERE idempotency_key = ?`, alert.IdempotencyKey).Scan(&existingID); err == nil && existingID != "" {
+				return existingID, nil
+			}
+		}
+	}
 	return id, nil
+}
+
+func (s *Store) SaveIncident(alert rules.Alert) (string, error) {
+	return saveIncidentWith(s.db, alert)
+}
+
+// LoadEngineState returns the last reconciled engine snapshot JSON, or nil if none exists.
+func (s *Store) LoadEngineState() ([]byte, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT state_json FROM engine_state WHERE key = 'default'`).Scan(&raw)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []byte(raw), nil
+}
+
+// ReconcileWAL atomically commits a sealed WAL segment's pending incidents, engine state snapshot,
+// and segment hash into SQLite. If segmentHash was already reconciled, it returns alreadyDone=true without duplicating writes.
+func (s *Store) ReconcileWAL(segmentHash, segmentName string, snapshotJSON []byte, pendingAlerts []rules.Alert) (alreadyDone bool, err error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, fmt.Errorf("begin wal reconcile: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	if segmentHash != "" {
+		var exists int
+		qErr := tx.QueryRow(`SELECT 1 FROM wal_reconciliations WHERE segment_hash = ?`, segmentHash).Scan(&exists)
+		if qErr == nil {
+			_ = tx.Rollback()
+			return true, nil
+		}
+		if qErr != sql.ErrNoRows {
+			return false, fmt.Errorf("check wal_reconciliations: %w", qErr)
+		}
+	}
+
+	for _, alert := range pendingAlerts {
+		if _, err = saveIncidentWith(tx, alert); err != nil {
+			return false, err
+		}
+	}
+
+	now := time.Now().UTC()
+	if len(snapshotJSON) > 0 {
+		if _, err = tx.Exec(`
+			INSERT INTO engine_state (key, state_json, updated_at)
+			VALUES ('default', ?, ?)
+			ON CONFLICT(key) DO UPDATE SET state_json=excluded.state_json, updated_at=excluded.updated_at`,
+			string(snapshotJSON), now,
+		); err != nil {
+			return false, fmt.Errorf("upsert engine_state: %w", err)
+		}
+	}
+
+	if segmentHash != "" {
+		if _, err = tx.Exec(`
+			INSERT INTO wal_reconciliations (segment_hash, segment_name, reconciled_at)
+			VALUES (?, ?, ?)`,
+			segmentHash, segmentName, now,
+		); err != nil {
+			return false, fmt.Errorf("insert wal_reconciliations: %w", err)
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit wal reconcile: %w", err)
+	}
+	return false, nil
 }
 
 func (s *Store) SaveNotificationLog(incidentID string, res notify.DeliveryResult) error {

@@ -70,3 +70,70 @@ func TestStoreIncidentsAndEncryptedNotifiers(t *testing.T) {
 		t.Fatalf("DeleteNotifierConfig failed: %v", err)
 	}
 }
+
+func TestStoreReconcileWALAndIdempotency(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "kernus.db")
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer st.Close()
+
+	ts := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	alert := rules.Alert{
+		IdempotencyKey: "vps-1:c1:high_cpu:1767268800",
+		ContainerID:    "c1",
+		ContainerName:  "api",
+		HostName:       "vps-1",
+		EventType:      "high_cpu",
+		Severity:       "warning",
+		Summary:        "CPU high",
+		Timestamp:      ts,
+	}
+
+	// Duplicate SaveIncident with same IdempotencyKey must not create a second row.
+	id1, err := st.SaveIncident(alert)
+	if err != nil {
+		t.Fatalf("SaveIncident 1: %v", err)
+	}
+	id2, err := st.SaveIncident(alert)
+	if err != nil {
+		t.Fatalf("SaveIncident 2: %v", err)
+	}
+	if id1 != id2 {
+		t.Fatalf("expected same incident ID on idempotent save, got %q vs %q", id1, id2)
+	}
+
+	// ReconcileWAL commits snapshot + pending alert + segment hash.
+	pending := rules.Alert{
+		IdempotencyKey: "vps-1:c2:crash:1767268810",
+		ContainerID:    "c2",
+		ContainerName:  "worker",
+		HostName:       "vps-1",
+		EventType:      "crash",
+		Severity:       "critical",
+		Summary:        "worker crashed",
+		Timestamp:      ts.Add(10 * time.Second),
+	}
+	snap := []byte(`{"last_alert":{"c1:high_cpu":"2026-01-01T12:00:00Z"}}`)
+	already, err := st.ReconcileWAL("hash-abc", "seg-001.wal.jsonl", snap, []rules.Alert{alert, pending})
+	if err != nil || already {
+		t.Fatalf("ReconcileWAL 1: already=%v err=%v", already, err)
+	}
+
+	// Replaying same segment hash must return alreadyDone=true and not duplicate incidents.
+	already, err = st.ReconcileWAL("hash-abc", "seg-001.wal.jsonl", snap, []rules.Alert{pending})
+	if err != nil || !already {
+		t.Fatalf("ReconcileWAL 2: expected already=true, got already=%v err=%v", already, err)
+	}
+
+	items, err := st.ListIncidents(10)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("expected 2 deduplicated incidents, got %d (err=%v)", len(items), err)
+	}
+
+	loaded, err := st.LoadEngineState()
+	if err != nil || string(loaded) != string(snap) {
+		t.Fatalf("LoadEngineState mismatch: got %q err=%v", string(loaded), err)
+	}
+}

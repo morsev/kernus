@@ -2,8 +2,10 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/morsev/kernus/internal/notify"
 	"github.com/morsev/kernus/internal/rules"
 	"github.com/morsev/kernus/internal/store"
+	"github.com/morsev/kernus/internal/wal"
 	"github.com/morsev/kernus/internal/web"
 	"github.com/spf13/cobra"
 )
@@ -20,6 +23,8 @@ import (
 const (
 	dockerReconnectDelay = 10 * time.Second
 	maxCollectErrors     = 10
+	walReconcileInterval = 2 * time.Minute
+	walMaxSegmentBytes   = 1024 * 1024
 )
 
 var runCmd = &cobra.Command{
@@ -54,6 +59,16 @@ var runCmd = &cobra.Command{
 			effectiveRules = *override
 		}
 		engine := rules.NewEngine(cfg.Host, effectiveRules)
+
+		stateWAL, walErr := initWALAndRestore(st, engine, cfg.Storage.Path)
+		if walErr != nil {
+			fmt.Printf("⚠ WAL disabled: %v\n", walErr)
+		} else if stateWAL != nil {
+			defer func() {
+				reconcileActiveWAL(st, stateWAL, engine)
+				_ = stateWAL.Close()
+			}()
+		}
 
 		uiNotifiers, _ := st.ListNotifierConfigs()
 		allNotifiers := append([]config.NotifierConfig{}, cfg.Notifiers...)
@@ -98,7 +113,7 @@ var runCmd = &cobra.Command{
 
 		// Resilient outer loop: reconnects automatically if Docker restarts or becomes unreachable.
 		for ctx.Err() == nil {
-			loopErr := runMonitorSession(ctx, cfg, dockerList, useMock, engine, st, dispatcher, webSrv)
+			loopErr := runMonitorSession(ctx, cfg, dockerList, useMock, engine, st, stateWAL, dispatcher, webSrv)
 			if loopErr == nil || ctx.Err() != nil {
 				break
 			}
@@ -121,6 +136,7 @@ func runMonitorSession(
 	useMock bool,
 	engine *rules.Engine,
 	st *store.Store,
+	stateWAL *wal.WAL,
 	dispatcher *notify.Dispatcher,
 	webSrv *web.Server,
 ) error {
@@ -149,6 +165,7 @@ func runMonitorSession(
 	defer collector.Close()
 
 	lastPrune := time.Now()
+	lastReconcile := time.Now()
 	consecutiveErrors := 0
 
 	dispatchAlerts := func(alerts []rules.Alert) {
@@ -200,6 +217,13 @@ func runMonitorSession(
 			_ = st.PruneOldIncidents(cfg.Storage.RetentionDays)
 			lastPrune = time.Now()
 		}
+		if stateWAL != nil {
+			walBytes, _ := stateWAL.ActiveSize()
+			if walBytes >= walMaxSegmentBytes || time.Since(lastReconcile) >= walReconcileInterval {
+				reconcileActiveWAL(st, stateWAL, engine)
+				lastReconcile = time.Now()
+			}
+		}
 		return nil
 	}
 
@@ -227,4 +251,92 @@ func init() {
 	runCmd.Flags().String("web", ":8080", "Web UI listen address (pass empty string \"\" to disable)")
 	runCmd.Flags().Bool("mock", false, "Run with simulated Docker containers for testing/demo")
 	rootCmd.AddCommand(runCmd)
+}
+
+func initWALAndRestore(st *store.Store, engine *rules.Engine, dbPath string) (*wal.WAL, error) {
+	now := time.Now().UTC()
+	if rawSnap, err := st.LoadEngineState(); err == nil && len(rawSnap) > 0 {
+		var snap rules.EngineSnapshot
+		if uErr := json.Unmarshal(rawSnap, &snap); uErr == nil {
+			engine.RestoreSnapshot(snap, now)
+		}
+	}
+
+	if dbPath == "" || dbPath == ":memory:" {
+		return nil, nil
+	}
+
+	w, err := wal.Open(filepath.Dir(dbPath))
+	if err != nil {
+		return nil, err
+	}
+
+	pending, err := w.ListPendingSegments()
+	if err == nil {
+		for _, segPath := range pending {
+			reconcileSegmentFile(st, w, engine, segPath, now)
+		}
+	}
+
+	engine.SetWAL(w)
+	return w, nil
+}
+
+func reconcileActiveWAL(st *store.Store, w *wal.WAL, engine *rules.Engine) {
+	if w == nil {
+		return
+	}
+	sealedPath, hash, err := w.SealActive()
+	if err != nil || sealedPath == "" {
+		return
+	}
+	reconcileSegmentWithHash(st, w, engine, sealedPath, hash)
+}
+
+func reconcileSegmentFile(st *store.Store, w *wal.WAL, engine *rules.Engine, segPath string, now time.Time) {
+	var pendingAlerts []rules.Alert
+	if err := wal.ReplayFile(segPath, func(rec wal.Record) error {
+		if rec.Type == "alert_emit" {
+			var a rules.Alert
+			if uErr := json.Unmarshal(rec.Payload, &a); uErr == nil && a.IdempotencyKey != "" {
+				pendingAlerts = append(pendingAlerts, a)
+			}
+			return nil
+		}
+		return engine.ApplyWALRecord(rec, now)
+	}); err != nil {
+		fmt.Printf("⚠ WAL replay (%s): %v\n", filepath.Base(segPath), err)
+		return
+	}
+
+	hash, err := wal.HashFile(segPath)
+	if err != nil {
+		fmt.Printf("⚠ WAL hash (%s): %v\n", filepath.Base(segPath), err)
+		return
+	}
+	snapJSON, _ := json.Marshal(engine.ExportSnapshot())
+	if _, err := st.ReconcileWAL(hash, filepath.Base(segPath), snapJSON, pendingAlerts); err != nil {
+		fmt.Printf("⚠ WAL reconcile (%s): %v\n", filepath.Base(segPath), err)
+		return
+	}
+	_ = w.DeleteSegment(segPath)
+}
+
+func reconcileSegmentWithHash(st *store.Store, w *wal.WAL, engine *rules.Engine, segPath, hash string) {
+	var pendingAlerts []rules.Alert
+	_ = wal.ReplayFile(segPath, func(rec wal.Record) error {
+		if rec.Type == "alert_emit" {
+			var a rules.Alert
+			if uErr := json.Unmarshal(rec.Payload, &a); uErr == nil && a.IdempotencyKey != "" {
+				pendingAlerts = append(pendingAlerts, a)
+			}
+		}
+		return nil
+	})
+	snapJSON, _ := json.Marshal(engine.ExportSnapshot())
+	if _, err := st.ReconcileWAL(hash, filepath.Base(segPath), snapJSON, pendingAlerts); err != nil {
+		fmt.Printf("⚠ WAL reconcile (%s): %v\n", filepath.Base(segPath), err)
+		return
+	}
+	_ = w.DeleteSegment(segPath)
 }

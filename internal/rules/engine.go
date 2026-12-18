@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -10,11 +11,13 @@ import (
 	"github.com/morsev/kernus/internal/agent"
 	"github.com/morsev/kernus/internal/config"
 	"github.com/morsev/kernus/internal/metrics"
+	"github.com/morsev/kernus/internal/wal"
 )
 
 type Alert struct {
-	ID            string    `json:"id"`
-	ContainerID   string    `json:"container_id"`
+	ID             string    `json:"id"`
+	IdempotencyKey string    `json:"idempotency_key,omitempty"`
+	ContainerID    string    `json:"container_id"`
 	ContainerName string    `json:"container_name"`
 	HostName      string    `json:"host_name"`
 	EventType     string    `json:"event_type"` // oom_kill | crash | unhealthy | restart_loop | high_cpu | high_memory | removed | recovered
@@ -40,6 +43,7 @@ type Engine struct {
 	mu       sync.Mutex
 	hostName string
 	cfg      config.RulesConfig
+	wal      *wal.WAL
 
 	prevByID      map[string]agent.ContainerMetric
 	emptyCycles   int
@@ -53,13 +57,52 @@ type Engine struct {
 }
 
 type downTrack struct {
-	prev      agent.ContainerMetric
-	since     time.Time
-	grace     time.Duration
-	logLines  []string
-	exitCode  int32
-	exitWhy   string
-	oomKilled bool
+	Prev      agent.ContainerMetric `json:"prev"`
+	Since     time.Time             `json:"since"`
+	Grace     time.Duration         `json:"grace"`
+	LogLines  []string              `json:"log_lines"`
+	ExitCode  int32                 `json:"exit_code"`
+	ExitWhy   string                `json:"exit_why"`
+	OOMKilled bool                  `json:"oom_killed"`
+}
+
+// EngineSnapshot is a serializable checkpoint of Engine's active state for SQLite reconciliation.
+type EngineSnapshot struct {
+	LastAlert     map[string]time.Time   `json:"last_alert"`
+	CPUBreachAt   map[string]time.Time   `json:"cpu_breach_at"`
+	MemBreachAt   map[string]time.Time   `json:"mem_breach_at"`
+	HostDiskAt    time.Time              `json:"host_disk_at"`
+	ActiveBreach  map[string]bool        `json:"active_breach"`
+	RestartEvents map[string][]time.Time `json:"restart_events"`
+	DownPending   map[string]downTrack   `json:"down_pending"`
+}
+
+type cooldownPayload struct {
+	Key string    `json:"key"`
+	At  time.Time `json:"at"`
+}
+
+type breachPayload struct {
+	Kind  string    `json:"kind"` // cpu | mem | host_disk
+	Key   string    `json:"key,omitempty"`
+	At    time.Time `json:"at,omitempty"`
+	Clear bool      `json:"clear,omitempty"`
+}
+
+type activeBreachPayload struct {
+	Key    string `json:"key"`
+	Active bool   `json:"active"`
+}
+
+type restartEventsPayload struct {
+	ContainerID string      `json:"container_id"`
+	Events      []time.Time `json:"events"`
+}
+
+type downPendingPayload struct {
+	ID    string     `json:"id"`
+	Track *downTrack `json:"track,omitempty"`
+	Clear bool       `json:"clear,omitempty"`
 }
 
 func NewEngine(hostName string, cfg config.RulesConfig) *Engine {
@@ -80,6 +123,202 @@ func (e *Engine) UpdateRules(cfg config.RulesConfig) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.cfg = cfg
+}
+
+// SetWAL attaches an append-only disk WAL to record active state transitions off the SQLite hot path.
+func (e *Engine) SetWAL(w *wal.WAL) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.wal = w
+}
+
+func (e *Engine) emitWAL(recType string, ts time.Time, payload any) {
+	if e.wal == nil {
+		return
+	}
+	_ = e.wal.Append(recType, ts, payload)
+}
+
+func (e *Engine) finalizeAlerts(now time.Time, alerts []Alert) []Alert {
+	for i := range alerts {
+		if alerts[i].Timestamp.IsZero() {
+			alerts[i].Timestamp = now
+		}
+		if alerts[i].IdempotencyKey == "" {
+			idKey := alerts[i].ContainerID
+			if idKey == "" {
+				idKey = alerts[i].ContainerName
+			}
+			alerts[i].IdempotencyKey = fmt.Sprintf("%s:%s:%s:%d",
+				alerts[i].HostName, idKey, alerts[i].EventType, alerts[i].Timestamp.UTC().UnixNano())
+		}
+		e.emitWAL("alert_emit", alerts[i].Timestamp, alerts[i])
+	}
+	return alerts
+}
+
+// ExportSnapshot returns a deep copy of the engine's active state for SQLite reconciliation.
+func (e *Engine) ExportSnapshot() EngineSnapshot {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	snap := EngineSnapshot{
+		LastAlert:     make(map[string]time.Time, len(e.lastAlert)),
+		CPUBreachAt:   make(map[string]time.Time, len(e.cpuBreachAt)),
+		MemBreachAt:   make(map[string]time.Time, len(e.memBreachAt)),
+		HostDiskAt:    e.hostDiskAt,
+		ActiveBreach:  make(map[string]bool, len(e.activeBreach)),
+		RestartEvents: make(map[string][]time.Time, len(e.restartEvents)),
+		DownPending:   make(map[string]downTrack, len(e.downPending)),
+	}
+	for k, v := range e.lastAlert {
+		snap.LastAlert[k] = v
+	}
+	for k, v := range e.cpuBreachAt {
+		snap.CPUBreachAt[k] = v
+	}
+	for k, v := range e.memBreachAt {
+		snap.MemBreachAt[k] = v
+	}
+	for k, v := range e.activeBreach {
+		snap.ActiveBreach[k] = v
+	}
+	for k, v := range e.restartEvents {
+		cp := make([]time.Time, len(v))
+		copy(cp, v)
+		snap.RestartEvents[k] = cp
+	}
+	for k, v := range e.downPending {
+		snap.DownPending[k] = v
+	}
+	return snap
+}
+
+// RestoreSnapshot loads a reconciled EngineSnapshot, pruning entries whose cooldown or window has already expired.
+func (e *Engine) RestoreSnapshot(snap EngineSnapshot, now time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	cooldown := e.cfg.Cooldown.Std()
+	for k, ts := range snap.LastAlert {
+		if cooldown <= 0 || now.Sub(ts) < cooldown {
+			e.lastAlert[k] = ts
+		}
+	}
+	for k, ts := range snap.CPUBreachAt {
+		e.cpuBreachAt[k] = ts
+	}
+	for k, ts := range snap.MemBreachAt {
+		e.memBreachAt[k] = ts
+	}
+	if !snap.HostDiskAt.IsZero() {
+		e.hostDiskAt = snap.HostDiskAt
+	}
+	for k, active := range snap.ActiveBreach {
+		if active {
+			e.activeBreach[k] = true
+		}
+	}
+	win := e.cfg.OnRestartLoop.Window.Std()
+	cutoff := now.Add(-win)
+	for id, events := range snap.RestartEvents {
+		var kept []time.Time
+		for _, ts := range events {
+			if win <= 0 || !ts.Before(cutoff) {
+				kept = append(kept, ts)
+			}
+		}
+		if len(kept) > 0 {
+			e.restartEvents[id] = kept
+		}
+	}
+	for id, dt := range snap.DownPending {
+		e.downPending[id] = dt
+	}
+}
+
+// ApplyWALRecord replays a single WAL record into the Engine's in-memory state.
+func (e *Engine) ApplyWALRecord(rec wal.Record, now time.Time) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	switch rec.Type {
+	case "cooldown":
+		var p cooldownPayload
+		if err := json.Unmarshal(rec.Payload, &p); err != nil {
+			return err
+		}
+		cooldown := e.cfg.Cooldown.Std()
+		if cooldown <= 0 || now.Sub(p.At) < cooldown {
+			if prev, ok := e.lastAlert[p.Key]; !ok || p.At.After(prev) {
+				e.lastAlert[p.Key] = p.At
+			}
+		}
+	case "breach":
+		var p breachPayload
+		if err := json.Unmarshal(rec.Payload, &p); err != nil {
+			return err
+		}
+		switch p.Kind {
+		case "cpu":
+			if p.Clear {
+				delete(e.cpuBreachAt, p.Key)
+			} else {
+				e.cpuBreachAt[p.Key] = p.At
+			}
+		case "mem":
+			if p.Clear {
+				delete(e.memBreachAt, p.Key)
+			} else {
+				e.memBreachAt[p.Key] = p.At
+			}
+		case "host_disk":
+			if p.Clear {
+				e.hostDiskAt = time.Time{}
+			} else {
+				e.hostDiskAt = p.At
+			}
+		}
+	case "active_breach":
+		var p activeBreachPayload
+		if err := json.Unmarshal(rec.Payload, &p); err != nil {
+			return err
+		}
+		if p.Active {
+			e.activeBreach[p.Key] = true
+		} else {
+			delete(e.activeBreach, p.Key)
+		}
+	case "restart_events":
+		var p restartEventsPayload
+		if err := json.Unmarshal(rec.Payload, &p); err != nil {
+			return err
+		}
+		win := e.cfg.OnRestartLoop.Window.Std()
+		cutoff := now.Add(-win)
+		var kept []time.Time
+		for _, ts := range p.Events {
+			if win <= 0 || !ts.Before(cutoff) {
+				kept = append(kept, ts)
+			}
+		}
+		if len(kept) > 0 {
+			e.restartEvents[p.ContainerID] = kept
+		} else {
+			delete(e.restartEvents, p.ContainerID)
+		}
+	case "down_pending":
+		var p downPendingPayload
+		if err := json.Unmarshal(rec.Payload, &p); err != nil {
+			return err
+		}
+		if p.Clear || p.Track == nil {
+			delete(e.downPending, p.ID)
+		} else {
+			e.downPending[p.ID] = *p.Track
+		}
+	}
+	return nil
 }
 
 // Evaluate compares the current container snapshot with previous state and returns all alerts to dispatch.
@@ -117,30 +356,32 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 		}
 	}
 	for id, dt := range e.downPending {
-		if _, backByName := runningNames[dt.prev.Name]; backByName {
+		if _, backByName := runningNames[dt.Prev.Name]; backByName {
 			delete(e.downPending, id)
+			e.emitWAL("down_pending", now, downPendingPayload{ID: id, Clear: true})
 			continue
 		}
-		if now.Sub(dt.since) >= dt.grace {
+		if now.Sub(dt.Since) >= dt.Grace {
 			delete(e.downPending, id)
+			e.emitWAL("down_pending", now, downPendingPayload{ID: id, Clear: true})
 			if e.canAlert(id, "container_down", now) {
-				sev := labelStringOverride(dt.prev.Labels, "kernus.severity", "critical")
+				sev := labelStringOverride(dt.Prev.Labels, "kernus.severity", "critical")
 				alerts = append(alerts, Alert{
-					ContainerID:   dt.prev.ID,
-					ContainerName: dt.prev.Name,
+					ContainerID:   dt.Prev.ID,
+					ContainerName: dt.Prev.Name,
 					HostName:      e.hostName,
 					EventType:     "container_down",
 					Severity:      sev,
-					ExitCode:      dt.exitCode,
-					ExitReason:    dt.exitWhy,
-					OOMKilled:     dt.oomKilled,
-					Summary:       fmt.Sprintf("Container %s is down (kernus.down=true, %s)", dt.prev.Name, dt.exitWhy),
-					LogLines:      dt.logLines,
-					MemoryLimit:   dt.prev.MemoryLimit,
+					ExitCode:      dt.ExitCode,
+					ExitReason:    dt.ExitWhy,
+					OOMKilled:     dt.OOMKilled,
+					Summary:       fmt.Sprintf("Container %s is down (kernus.down=true, %s)", dt.Prev.Name, dt.ExitWhy),
+					LogLines:      dt.LogLines,
+					MemoryLimit:   dt.Prev.MemoryLimit,
 					Timestamp:     now,
 				})
 				e.markAlert(id, "container_down", now)
-				e.activeBreach["down:"+dt.prev.Name] = true
+				e.setActiveBreach("down:"+dt.Prev.Name, true, now)
 			}
 		}
 	}
@@ -148,7 +389,7 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 	// Notify recovery if a previously `kernus.down` container came back running.
 	for name := range runningNames {
 		if e.activeBreach["down:"+name] {
-			delete(e.activeBreach, "down:"+name)
+			e.setActiveBreach("down:"+name, false, now)
 			if e.cfg.NotifyRecovery {
 				alerts = append(alerts, Alert{
 					ContainerName: name,
@@ -211,16 +452,18 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 					continue
 				}
 				if downGrace > 0 {
-					e.downPending[prev.ID] = downTrack{
-						prev: prev, since: now, grace: downGrace,
-						logLines: capExit.LogLines, exitCode: capExit.ExitCode, exitWhy: "clean_stop",
+					dt := downTrack{
+						Prev: prev, Since: now, Grace: downGrace,
+						LogLines: capExit.LogLines, ExitCode: capExit.ExitCode, ExitWhy: "clean_stop",
 					}
+					e.downPending[prev.ID] = dt
+					e.emitWAL("down_pending", now, downPendingPayload{ID: prev.ID, Track: &dt})
 					continue
 				}
 				alert.EventType = "container_down"
 				alert.Severity = labelStringOverride(prev.Labels, "kernus.severity", "critical")
 				alert.Summary = fmt.Sprintf("Container %s stopped (kernus.down=true, exit 0)", prev.Name)
-				e.activeBreach["down:"+prev.Name] = true
+				e.setActiveBreach("down:"+prev.Name, true, now)
 			}
 		} else {
 			var logs []string
@@ -239,15 +482,17 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 					continue
 				}
 				if downGrace > 0 {
-					e.downPending[prev.ID] = downTrack{
-						prev: prev, since: now, grace: downGrace,
-						logLines: logs, exitWhy: "removed",
+					dt := downTrack{
+						Prev: prev, Since: now, Grace: downGrace,
+						LogLines: logs, ExitWhy: "removed",
 					}
+					e.downPending[prev.ID] = dt
+					e.emitWAL("down_pending", now, downPendingPayload{ID: prev.ID, Track: &dt})
 					continue
 				}
 				evType = "container_down"
 				evReason = "stopped_or_removed"
-				e.activeBreach["down:"+prev.Name] = true
+				e.setActiveBreach("down:"+prev.Name, true, now)
 			}
 			alert.EventType = evType
 			alert.ExitReason = evReason
@@ -281,7 +526,7 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 			case watchDown:
 				evType = "container_down"
 				summary = fmt.Sprintf("Container %s stopped (kernus.down=true, exit %d)", c.Name, c.ExitCode)
-				e.activeBreach["down:"+c.Name] = true
+				e.setActiveBreach("down:"+c.Name, true, now)
 			}
 			if evType != "" && e.canAlert(c.ID, evType, now) {
 				var logs []string
@@ -331,10 +576,10 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 						Timestamp:     now,
 					})
 					e.markAlert(c.ID, "unhealthy", now)
-					e.activeBreach[key] = true
+					e.setActiveBreach(key, true, now)
 				}
 			} else if c.Health == "healthy" && e.activeBreach[key] {
-				delete(e.activeBreach, key)
+				e.setActiveBreach(key, false, now)
 				if e.cfg.NotifyRecovery {
 					alerts = append(alerts, Alert{
 						ContainerID:   c.ID,
@@ -367,6 +612,7 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 				}
 			}
 			e.restartEvents[c.ID] = kept
+			e.emitWAL("restart_events", now, restartEventsPayload{ContainerID: c.ID, Events: kept})
 
 			if len(kept) >= e.cfg.OnRestartLoop.Threshold && e.canAlert(c.ID, "restart_loop", now) {
 				var logs []string
@@ -401,6 +647,7 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 				if !seen {
 					e.cpuBreachAt[c.ID] = now
 					first = now
+					e.emitWAL("breach", now, breachPayload{Kind: "cpu", Key: c.ID, At: now})
 				}
 				if now.Sub(first) >= e.cfg.CPUPercent.For.Std() && e.canAlert(c.ID, "high_cpu", now) {
 					alerts = append(alerts, Alert{
@@ -416,12 +663,15 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 						Timestamp:     now,
 					})
 					e.markAlert(c.ID, "high_cpu", now)
-					e.activeBreach[key] = true
+					e.setActiveBreach(key, true, now)
 				}
 			} else {
-				delete(e.cpuBreachAt, c.ID)
+				if _, wasBreaching := e.cpuBreachAt[c.ID]; wasBreaching {
+					delete(e.cpuBreachAt, c.ID)
+					e.emitWAL("breach", now, breachPayload{Kind: "cpu", Key: c.ID, Clear: true})
+				}
 				if e.activeBreach[key] {
-					delete(e.activeBreach, key)
+					e.setActiveBreach(key, false, now)
 					if e.cfg.NotifyRecovery {
 						alerts = append(alerts, Alert{
 							ContainerID:   c.ID,
@@ -450,6 +700,7 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 				if !seen {
 					e.memBreachAt[c.ID] = now
 					first = now
+					e.emitWAL("breach", now, breachPayload{Kind: "mem", Key: c.ID, At: now})
 				}
 				if now.Sub(first) >= e.cfg.MemoryPercent.For.Std() && e.canAlert(c.ID, "high_memory", now) {
 					alerts = append(alerts, Alert{
@@ -465,12 +716,15 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 						Timestamp:     now,
 					})
 					e.markAlert(c.ID, "high_memory", now)
-					e.activeBreach[key] = true
+					e.setActiveBreach(key, true, now)
 				}
 			} else {
-				delete(e.memBreachAt, c.ID)
+				if _, wasBreaching := e.memBreachAt[c.ID]; wasBreaching {
+					delete(e.memBreachAt, c.ID)
+					e.emitWAL("breach", now, breachPayload{Kind: "mem", Key: c.ID, Clear: true})
+				}
 				if e.activeBreach[key] {
-					delete(e.activeBreach, key)
+					e.setActiveBreach(key, false, now)
 					if e.cfg.NotifyRecovery {
 						alerts = append(alerts, Alert{
 							ContainerID:   c.ID,
@@ -491,7 +745,7 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 	}
 
 	e.prevByID = currentByID
-	return alerts
+	return e.finalizeAlerts(now, alerts)
 }
 
 func (e *Engine) canAlert(containerID, eventType string, now time.Time) bool {
@@ -503,7 +757,18 @@ func (e *Engine) canAlert(containerID, eventType string, now time.Time) bool {
 }
 
 func (e *Engine) markAlert(containerID, eventType string, now time.Time) {
-	e.lastAlert[containerID+":"+eventType] = now
+	key := containerID + ":" + eventType
+	e.lastAlert[key] = now
+	e.emitWAL("cooldown", now, cooldownPayload{Key: key, At: now})
+}
+
+func (e *Engine) setActiveBreach(key string, active bool, now time.Time) {
+	if active {
+		e.activeBreach[key] = true
+	} else {
+		delete(e.activeBreach, key)
+	}
+	e.emitWAL("active_breach", now, activeBreachPayload{Key: key, Active: active})
 }
 
 // EvaluateHost checks host-level resource rules (currently disk utilization) and returns alerts.
@@ -525,11 +790,12 @@ func (e *Engine) EvaluateHost(now time.Time, snap *metrics.Snapshot) []Alert {
 	if diskPct >= e.cfg.HostDiskPercent.Threshold {
 		if e.hostDiskAt.IsZero() {
 			e.hostDiskAt = now
+			e.emitWAL("breach", now, breachPayload{Kind: "host_disk", At: now})
 		}
 		if now.Sub(e.hostDiskAt) >= e.cfg.HostDiskPercent.For.Std() && e.canAlert(hostID, "host_disk", now) {
 			e.markAlert(hostID, "host_disk", now)
-			e.activeBreach[key] = true
-			return []Alert{{
+			e.setActiveBreach(key, true, now)
+			return e.finalizeAlerts(now, []Alert{{
 				ContainerID:   hostID,
 				ContainerName: e.hostName,
 				HostName:      e.hostName,
@@ -537,16 +803,19 @@ func (e *Engine) EvaluateHost(now time.Time, snap *metrics.Snapshot) []Alert {
 				Severity:      "critical",
 				Summary:       fmt.Sprintf("Host %s disk usage at %.1f%% (threshold %.0f%%)", e.hostName, diskPct, e.cfg.HostDiskPercent.Threshold),
 				Timestamp:     now,
-			}}
+			}})
 		}
 		return nil
 	}
 
-	e.hostDiskAt = time.Time{}
+	if !e.hostDiskAt.IsZero() {
+		e.hostDiskAt = time.Time{}
+		e.emitWAL("breach", now, breachPayload{Kind: "host_disk", Clear: true})
+	}
 	if e.activeBreach[key] {
-		delete(e.activeBreach, key)
+		e.setActiveBreach(key, false, now)
 		if e.cfg.NotifyRecovery {
-			return []Alert{{
+			return e.finalizeAlerts(now, []Alert{{
 				ContainerID:   hostID,
 				ContainerName: e.hostName,
 				HostName:      e.hostName,
@@ -554,7 +823,7 @@ func (e *Engine) EvaluateHost(now time.Time, snap *metrics.Snapshot) []Alert {
 				Severity:      "info",
 				Summary:       fmt.Sprintf("Host %s disk usage normalized (%.1f%%)", e.hostName, diskPct),
 				Timestamp:     now,
-			}}
+			}})
 		}
 	}
 	return nil
