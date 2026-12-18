@@ -50,10 +50,24 @@ type Engine struct {
 	lastAlert     map[string]time.Time   // key: containerID:eventType
 	cpuBreachAt   map[string]time.Time   // containerID -> first breach timestamp
 	memBreachAt   map[string]time.Time   // containerID -> first breach timestamp
-	downPending   map[string]downTrack   // containerID -> pending kernus.down grace tracker
-	hostDiskAt    time.Time              // first host disk breach timestamp
-	activeBreach  map[string]bool        // key: containerID:eventType (for recovery alerts)
-	restartEvents map[string][]time.Time // containerID -> recent restart timestamps
+	downPending   map[string]downTrack       // containerID -> pending kernus.down grace tracker
+	downBreaches  map[string]downBreachState // containerName -> daemon state when container went down
+	hostDiskAt    time.Time                  // first host disk breach timestamp
+	activeBreach  map[string]bool            // key: containerID:eventType (for recovery alerts)
+	restartEvents map[string][]time.Time     // containerID -> recent restart timestamps
+}
+
+type downBreachState struct {
+	DownAt           time.Time `json:"down_at"`
+	PrevContainerID  string    `json:"prev_container_id"`
+	PrevStartedAt    time.Time `json:"prev_started_at,omitempty"`
+	PrevRestartCount uint16    `json:"prev_restart_count,omitempty"`
+}
+
+type downBreachPayload struct {
+	Name  string           `json:"name"`
+	State *downBreachState `json:"state,omitempty"`
+	Clear bool             `json:"clear,omitempty"`
 }
 
 type downTrack struct {
@@ -72,9 +86,10 @@ type EngineSnapshot struct {
 	CPUBreachAt   map[string]time.Time   `json:"cpu_breach_at"`
 	MemBreachAt   map[string]time.Time   `json:"mem_breach_at"`
 	HostDiskAt    time.Time              `json:"host_disk_at"`
-	ActiveBreach  map[string]bool        `json:"active_breach"`
-	RestartEvents map[string][]time.Time `json:"restart_events"`
-	DownPending   map[string]downTrack   `json:"down_pending"`
+	ActiveBreach  map[string]bool            `json:"active_breach"`
+	RestartEvents map[string][]time.Time     `json:"restart_events"`
+	DownPending   map[string]downTrack       `json:"down_pending"`
+	DownBreaches  map[string]downBreachState `json:"down_breaches,omitempty"`
 }
 
 type cooldownPayload struct {
@@ -114,6 +129,7 @@ func NewEngine(hostName string, cfg config.RulesConfig) *Engine {
 		cpuBreachAt:   make(map[string]time.Time),
 		memBreachAt:   make(map[string]time.Time),
 		downPending:   make(map[string]downTrack),
+		downBreaches:  make(map[string]downBreachState),
 		activeBreach:  make(map[string]bool),
 		restartEvents: make(map[string][]time.Time),
 	}
@@ -170,6 +186,7 @@ func (e *Engine) ExportSnapshot() EngineSnapshot {
 		ActiveBreach:  make(map[string]bool, len(e.activeBreach)),
 		RestartEvents: make(map[string][]time.Time, len(e.restartEvents)),
 		DownPending:   make(map[string]downTrack, len(e.downPending)),
+		DownBreaches:  make(map[string]downBreachState, len(e.downBreaches)),
 	}
 	for k, v := range e.lastAlert {
 		snap.LastAlert[k] = v
@@ -190,6 +207,9 @@ func (e *Engine) ExportSnapshot() EngineSnapshot {
 	}
 	for k, v := range e.downPending {
 		snap.DownPending[k] = v
+	}
+	for k, v := range e.downBreaches {
+		snap.DownBreaches[k] = v
 	}
 	return snap
 }
@@ -234,6 +254,9 @@ func (e *Engine) RestoreSnapshot(snap EngineSnapshot, now time.Time) {
 	}
 	for id, dt := range snap.DownPending {
 		e.downPending[id] = dt
+	}
+	for name, b := range snap.DownBreaches {
+		e.downBreaches[name] = b
 	}
 }
 
@@ -317,8 +340,139 @@ func (e *Engine) ApplyWALRecord(rec wal.Record, now time.Time) error {
 		} else {
 			e.downPending[p.ID] = *p.Track
 		}
+	case "down_breach":
+		var p downBreachPayload
+		if err := json.Unmarshal(rec.Payload, &p); err != nil {
+			return err
+		}
+		if p.Clear || p.State == nil {
+			delete(e.downBreaches, p.Name)
+		} else {
+			e.downBreaches[p.Name] = *p.State
+		}
 	}
 	return nil
+}
+
+// HandleCapturedExit processes a Docker die event delivered directly from EventWatcher's channel
+// in the serialized monitor loop, avoiding map+Drain races and orphaned exit records.
+func (e *Engine) HandleCapturedExit(now time.Time, cap *agent.CapturedExit) []Alert {
+	if cap == nil {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	prev, hasPrev := e.prevByID[cap.ContainerID]
+	delete(e.prevByID, cap.ContainerID)
+
+	if !hasPrev {
+		prev = agent.ContainerMetric{
+			ID:   cap.ContainerID,
+			Name: cap.ContainerName,
+		}
+	}
+
+	watchDown := labelBool(prev.Labels, "kernus.down")
+	downGrace := labelDuration(prev.Labels, "kernus.down.grace", 0)
+
+	alert := Alert{
+		ContainerID:   cap.ContainerID,
+		ContainerName: prev.Name,
+		HostName:      e.hostName,
+		ExitCode:      cap.ExitCode,
+		OOMKilled:     cap.OOMKilled,
+		ExitReason:    cap.ExitReason,
+		LogLines:      cap.LogLines,
+		MemoryLimit:   cap.MemoryLimit,
+		Timestamp:     now,
+	}
+	if alert.ContainerName == "" {
+		alert.ContainerName = cap.ContainerName
+	}
+	if alert.MemoryLimit == 0 {
+		alert.MemoryLimit = prev.MemoryLimit
+	}
+
+	switch {
+	case cap.OOMKilled:
+		if !e.cfg.OnOOM && !watchDown {
+			return nil
+		}
+		alert.EventType = "oom_kill"
+		alert.Severity = labelStringOverride(prev.Labels, "kernus.severity", "critical")
+		alert.Summary = fmt.Sprintf("Container %s was OOM killed (exit %d)", alert.ContainerName, cap.ExitCode)
+	case cap.ExitCode != 0:
+		if !e.cfg.OnCrash && !watchDown {
+			return nil
+		}
+		alert.EventType = "crash"
+		alert.Severity = labelStringOverride(prev.Labels, "kernus.severity", "critical")
+		alert.Summary = fmt.Sprintf("Container %s crashed (%s, exit %d)", alert.ContainerName, cap.ExitReason, cap.ExitCode)
+	default:
+		if !watchDown {
+			return nil
+		}
+		if downGrace > 0 {
+			dt := downTrack{
+				Prev: prev, Since: now, Grace: downGrace,
+				LogLines: cap.LogLines, ExitCode: cap.ExitCode, ExitWhy: "clean_stop",
+			}
+			e.downPending[cap.ContainerID] = dt
+			e.emitWAL("down_pending", now, downPendingPayload{ID: cap.ContainerID, Track: &dt})
+			return nil
+		}
+		alert.EventType = "container_down"
+		alert.Severity = labelStringOverride(prev.Labels, "kernus.severity", "critical")
+		alert.Summary = fmt.Sprintf("Container %s stopped (kernus.down=true, exit 0)", alert.ContainerName)
+		e.setDownBreach(alert.ContainerName, downBreachState{
+			DownAt:           now,
+			PrevContainerID:  prev.ID,
+			PrevStartedAt:    prev.StartedAt,
+			PrevRestartCount: prev.RestartCount,
+		}, now)
+	}
+
+	if !e.canAlert(cap.ContainerID, alert.EventType, now) {
+		return nil
+	}
+	e.markAlert(cap.ContainerID, alert.EventType, now)
+	return e.finalizeAlerts(now, []Alert{alert})
+}
+
+func (e *Engine) setDownBreach(name string, state downBreachState, now time.Time) {
+	e.downBreaches[name] = state
+	e.setActiveBreach("down:"+name, true, now)
+	e.emitWAL("down_breach", now, downBreachPayload{Name: name, State: &state})
+}
+
+func (e *Engine) clearDownBreach(name string, now time.Time) {
+	delete(e.downBreaches, name)
+	e.setActiveBreach("down:"+name, false, now)
+	e.emitWAL("down_breach", now, downBreachPayload{Name: name, Clear: true})
+}
+
+func isContainerRecoveredFromDown(c agent.ContainerMetric, b downBreachState, hasState bool) bool {
+	if c.Status != "running" {
+		return false
+	}
+	if !hasState {
+		return true
+	}
+	if c.ID != b.PrevContainerID {
+		if !c.StartedAt.IsZero() && !b.DownAt.IsZero() {
+			return !c.StartedAt.Before(b.DownAt)
+		}
+		return true
+	}
+	// Same container ID: require daemon-verified restart or newer StartedAt.
+	if !c.StartedAt.IsZero() || !b.PrevStartedAt.IsZero() {
+		return c.StartedAt.After(b.PrevStartedAt) || c.RestartCount > b.PrevRestartCount
+	}
+	if c.RestartCount > b.PrevRestartCount {
+		return true
+	}
+	return false
 }
 
 // Evaluate compares the current container snapshot with previous state and returns all alerts to dispatch.
@@ -381,22 +535,36 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 					Timestamp:     now,
 				})
 				e.markAlert(id, "container_down", now)
-				e.setActiveBreach("down:"+dt.Prev.Name, true, now)
+				e.setDownBreach(dt.Prev.Name, downBreachState{
+					DownAt:           now,
+					PrevContainerID:  dt.Prev.ID,
+					PrevStartedAt:    dt.Prev.StartedAt,
+					PrevRestartCount: dt.Prev.RestartCount,
+				}, now)
 			}
 		}
 	}
 
-	// Notify recovery if a previously `kernus.down` container came back running.
-	for name := range runningNames {
-		if e.activeBreach["down:"+name] {
-			e.setActiveBreach("down:"+name, false, now)
+	// Notify recovery if a previously `kernus.down` container came back running,
+	// verified against Docker daemon StartedAt / RestartCount.
+	for _, c := range containers {
+		if c.Status != "running" {
+			continue
+		}
+		if e.activeBreach["down:"+c.Name] {
+			b, hasState := e.downBreaches[c.Name]
+			if !isContainerRecoveredFromDown(c, b, hasState) {
+				continue
+			}
+			e.clearDownBreach(c.Name, now)
 			if e.cfg.NotifyRecovery {
 				alerts = append(alerts, Alert{
-					ContainerName: name,
+					ContainerID:   c.ID,
+					ContainerName: c.Name,
 					HostName:      e.hostName,
 					EventType:     "recovered",
 					Severity:      "info",
-					Summary:       fmt.Sprintf("Container %s is back online", name),
+					Summary:       fmt.Sprintf("Container %s is back online", c.Name),
 					Timestamp:     now,
 				})
 			}
@@ -463,7 +631,12 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 				alert.EventType = "container_down"
 				alert.Severity = labelStringOverride(prev.Labels, "kernus.severity", "critical")
 				alert.Summary = fmt.Sprintf("Container %s stopped (kernus.down=true, exit 0)", prev.Name)
-				e.setActiveBreach("down:"+prev.Name, true, now)
+				e.setDownBreach(prev.Name, downBreachState{
+					DownAt:           now,
+					PrevContainerID:  prev.ID,
+					PrevStartedAt:    prev.StartedAt,
+					PrevRestartCount: prev.RestartCount,
+				}, now)
 			}
 		} else {
 			var logs []string
@@ -492,7 +665,12 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 				}
 				evType = "container_down"
 				evReason = "stopped_or_removed"
-				e.setActiveBreach("down:"+prev.Name, true, now)
+				e.setDownBreach(prev.Name, downBreachState{
+					DownAt:           now,
+					PrevContainerID:  prev.ID,
+					PrevStartedAt:    prev.StartedAt,
+					PrevRestartCount: prev.RestartCount,
+				}, now)
 			}
 			alert.EventType = evType
 			alert.ExitReason = evReason
@@ -526,7 +704,12 @@ func (e *Engine) Evaluate(now time.Time, containers []agent.ContainerMetric, dra
 			case watchDown:
 				evType = "container_down"
 				summary = fmt.Sprintf("Container %s stopped (kernus.down=true, exit %d)", c.Name, c.ExitCode)
-				e.setActiveBreach("down:"+c.Name, true, now)
+				e.setDownBreach(c.Name, downBreachState{
+					DownAt:           now,
+					PrevContainerID:  c.ID,
+					PrevStartedAt:    c.StartedAt,
+					PrevRestartCount: c.RestartCount,
+				}, now)
 			}
 			if evType != "" && e.canAlert(c.ID, evType, now) {
 				var logs []string

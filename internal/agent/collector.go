@@ -217,6 +217,13 @@ func (c *Collector) collectContainerMetric(ctx context.Context, ct types.Contain
 		restartCount = uint16(inspect.RestartCount)
 	}
 
+	var startedAt time.Time
+	if inspect.State != nil && inspect.State.StartedAt != "" {
+		if parsed, pErr := time.Parse(time.RFC3339Nano, inspect.State.StartedAt); pErr == nil {
+			startedAt = parsed.UTC()
+		}
+	}
+
 	metric := ContainerMetric{
 		ID:           limitString(ct.ID, 64),
 		Name:         limitString(name, 255),
@@ -224,6 +231,7 @@ func (c *Collector) collectContainerMetric(ctx context.Context, ct types.Contain
 		Health:       health,
 		RestartCount: restartCount,
 		Labels:       ct.Labels,
+		StartedAt:    startedAt,
 		Timestamp:    timestamp,
 	}
 

@@ -53,6 +53,7 @@ type ContainerMetric struct {
 	NetworkRxBytes uint64            `json:"network_rx_bytes"`
 	NetworkTxBytes uint64            `json:"network_tx_bytes"`
 	Labels         map[string]string `json:"labels,omitempty"`
+	StartedAt      time.Time         `json:"started_at,omitempty"`
 	Timestamp      time.Time         `json:"timestamp"`
 }
 

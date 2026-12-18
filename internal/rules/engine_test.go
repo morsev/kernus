@@ -200,3 +200,54 @@ func TestEngineWALPreservesCooldownAndBreachAcrossRestart(t *testing.T) {
 		t.Fatalf("expected c1 alert after cooldown expired with active breach, got %+v", alerts)
 	}
 }
+
+func TestEngineHandleCapturedExitAndDaemonRecoveryTruth(t *testing.T) {
+	cfg := config.Default().Rules
+	cfg.NotifyRecovery = true
+	eng := NewEngine("vps-daemon", cfg)
+
+	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	startedOld := t0.Add(-10 * time.Minute)
+	cDown := agent.ContainerMetric{
+		ID:           "c1",
+		Name:         "api",
+		Status:       "running",
+		StartedAt:    startedOld,
+		RestartCount: 1,
+		Labels:       map[string]string{"kernus.down": "true"},
+	}
+	cOther := agent.ContainerMetric{ID: "c2", Name: "db", Status: "running", StartedAt: startedOld}
+
+	_ = eng.Evaluate(t0, []agent.ContainerMetric{cDown, cOther}, nil, nil)
+
+	// EventWatcher delivers CapturedExit directly via channel -> HandleCapturedExit.
+	alerts := eng.HandleCapturedExit(t0.Add(5*time.Second), &agent.CapturedExit{
+		ContainerID:   "c1",
+		ContainerName: "api",
+		ExitCode:      0,
+		ExitReason:    "clean_stop",
+		LogLines:      []string{"shutting down gracefully"},
+	})
+	if len(alerts) != 1 || alerts[0].EventType != "container_down" || len(alerts[0].LogLines) != 1 {
+		t.Fatalf("expected container_down with logs from HandleCapturedExit, got %+v", alerts)
+	}
+
+	// Next polling cycle must NOT emit a duplicate disappearance alert for c1.
+	if dup := eng.Evaluate(t0.Add(10*time.Second), []agent.ContainerMetric{cOther}, nil, nil); len(dup) != 0 {
+		t.Fatalf("expected 0 duplicate alerts on subsequent poll, got %+v", dup)
+	}
+
+	// Stale snapshot with same StartedAt and same RestartCount must NOT emit recovered.
+	if stale := eng.Evaluate(t0.Add(15*time.Second), []agent.ContainerMetric{cDown, cOther}, nil, nil); len(stale) != 0 {
+		t.Fatalf("expected stale StartedAt/RestartCount NOT to trigger recovered, got %+v", stale)
+	}
+
+	// Daemon reports newer StartedAt and incremented RestartCount -> MUST emit recovered.
+	cRecovered := cDown
+	cRecovered.StartedAt = t0.Add(20 * time.Second)
+	cRecovered.RestartCount = 2
+	recAlerts := eng.Evaluate(t0.Add(25*time.Second), []agent.ContainerMetric{cRecovered, cOther}, nil, nil)
+	if len(recAlerts) != 1 || recAlerts[0].EventType != "recovered" {
+		t.Fatalf("expected recovered alert when daemon confirms new StartedAt/RestartCount, got %+v", recAlerts)
+	}
+}
